@@ -1,0 +1,91 @@
+-- MindTech Student Portal: schema (MySQL / MariaDB)
+CREATE DATABASE IF NOT EXISTS mindtech_portal
+  CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+USE mindtech_portal;
+
+CREATE TABLE users (
+  id            INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  role          ENUM('admin','instructor','student') NOT NULL,
+  first_name    VARCHAR(60)  NOT NULL,
+  last_name     VARCHAR(60)  NOT NULL,
+  username      VARCHAR(120) NOT NULL,
+  password_hash VARCHAR(255) NOT NULL,
+  status        ENUM('active','inactive') NOT NULL DEFAULT 'active',
+  created_at    TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_username (username)
+) ENGINE=InnoDB;
+
+CREATE TABLE classes (
+  id            INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  instructor_id INT UNSIGNED NOT NULL,
+  name          VARCHAR(120) NOT NULL,
+  description   VARCHAR(255) NULL,
+  start_time    TIME NOT NULL DEFAULT '08:00:00',
+  end_time      TIME NOT NULL DEFAULT '10:00:00',
+  class_code    CHAR(8) NOT NULL,
+  created_at    TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_class_code (class_code),
+  UNIQUE KEY uq_instructor_class_name (instructor_id, name),
+  FOREIGN KEY (instructor_id) REFERENCES users(id) ON DELETE RESTRICT
+) ENGINE=InnoDB;
+
+CREATE TABLE enrollments (
+  id         INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  class_id   INT UNSIGNED NOT NULL,
+  student_id INT UNSIGNED NOT NULL,
+  joined_at  TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_enroll (class_id, student_id),
+  FOREIGN KEY (class_id)   REFERENCES classes(id) ON DELETE CASCADE,
+  FOREIGN KEY (student_id) REFERENCES users(id)   ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE assessments (
+  id         INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  class_id   INT UNSIGNED NOT NULL,
+  category   ENUM('activity','laboratory','quiz','exam','other') NOT NULL,
+  title      VARCHAR(120) NOT NULL,
+  max_score  DECIMAL(6,2) NOT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_class_assessment (class_id, category, title),
+  FOREIGN KEY (class_id) REFERENCES classes(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+-- Category weights per class (used by automatic grade computation)
+CREATE TABLE grading_weights (
+  id       INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  class_id INT UNSIGNED NOT NULL,
+  category ENUM('activity','laboratory','quiz','exam','other') NOT NULL,
+  weight   DECIMAL(5,2) NOT NULL,           -- percent, e.g. 30.00
+  UNIQUE KEY uq_weight (class_id, category),
+  FOREIGN KEY (class_id) REFERENCES classes(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE scores (
+  id            INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  assessment_id INT UNSIGNED NOT NULL,
+  student_id    INT UNSIGNED NOT NULL,
+  score         DECIMAL(6,2) NOT NULL,
+  updated_at    TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_score (assessment_id, student_id),
+  FOREIGN KEY (assessment_id) REFERENCES assessments(id) ON DELETE CASCADE,
+  FOREIGN KEY (student_id)    REFERENCES users(id)       ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE attendance (
+  id           INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  class_id     INT UNSIGNED NOT NULL,
+  student_id   INT UNSIGNED NOT NULL,
+  session_date DATE NOT NULL,
+  status       ENUM('present','late','absent','excused') NOT NULL,
+  time_in      TIME NULL DEFAULT NULL,
+  UNIQUE KEY uq_att (class_id, student_id, session_date),
+  FOREIGN KEY (class_id)   REFERENCES classes(id) ON DELETE CASCADE,
+  FOREIGN KEY (student_id) REFERENCES users(id)   ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+-- Sample accounts for testing. Password for all three: Password123!
+-- Remove these rows before real use; admins will create accounts from admin/users.php later.
+INSERT INTO users (role, first_name, last_name, username, password_hash) VALUES
+  ('admin',      'Admin',      '', 'admin',      '$2y$10$2B4frYDOanWtioxdwWriEOKJ.0xoj.gcKe4WKV1ZZ3ivcTGTnprwC'),
+  ('instructor', 'Instructor', '', 'instructor', '$2y$10$2B4frYDOanWtioxdwWriEOKJ.0xoj.gcKe4WKV1ZZ3ivcTGTnprwC'),
+  ('student',    'Student',    '', 'student',    '$2y$10$2B4frYDOanWtioxdwWriEOKJ.0xoj.gcKe4WKV1ZZ3ivcTGTnprwC');

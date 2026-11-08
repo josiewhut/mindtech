@@ -1,0 +1,432 @@
+<?php
+require_once __DIR__ . '/../includes/auth.php';
+require_role('instructor');   // only instructors can create assessments and encode scores
+require_once __DIR__ . '/../config/database.php';
+
+$instructorId = (int) $_SESSION['user_id'];
+$categories = [
+    'activity'   => 'Activity',
+    'laboratory' => 'Laboratory',
+    'quiz'       => 'Quiz',
+    'exam'       => 'Exam',
+    'other'      => 'Other',
+];
+
+function fmt_num(string|float|int|null $n): string {
+    if ($n === null || $n === '') return '';
+    return rtrim(rtrim(number_format((float) $n, 2, '.', ''), '0'), '.');
+}
+
+// Fetch all classes belonging to this instructor
+$cStmt = $pdo->prepare(
+    'SELECT id, name, class_code FROM classes WHERE instructor_id = ? ORDER BY created_at DESC, id DESC'
+);
+$cStmt->execute([$instructorId]);
+$classes = $cStmt->fetchAll();
+
+// Determine selected class
+$selectedClass = null;
+$reqClassId = isset($_GET['class_id']) ? (int) $_GET['class_id'] : (int) ($_POST['class_id'] ?? 0);
+foreach ($classes as $c) {
+    if ((int) $c['id'] === $reqClassId) {
+        $selectedClass = $c;
+        break;
+    }
+}
+if (!$selectedClass && !empty($classes)) {
+    $selectedClass = $classes[0];
+}
+$classId = $selectedClass ? (int) $selectedClass['id'] : 0;
+
+$error = '';
+$title = '';
+$category = 'activity';
+$maxScoreInput = '100';
+
+// Handle POST actions (create assessment, save scores, delete assessment)
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && $selectedClass) {
+    $action = $_POST['action'] ?? '';
+
+    if (!csrf_check($_POST['csrf'] ?? null)) {
+        $error = 'Your session expired. Reload the page and try again.';
+    } elseif ($action === 'create_assessment') {
+        $title         = clean_text($_POST['title'] ?? '');
+        $category      = $_POST['category'] ?? '';
+        $maxScoreInput = trim($_POST['max_score'] ?? '');
+
+        if (!isset($categories[$category])) {
+            $error = 'Select a valid assessment category.';
+        } elseif ($title === '') {
+            $error = 'Enter an assessment title.';
+        } elseif (str_len($title) > 120) {
+            $error = 'Title must be 120 characters or fewer.';
+        } elseif (!valid_decimal_input($maxScoreInput) || (float) $maxScoreInput < 1 || (float) $maxScoreInput > 9999.99) {
+            $error = 'Max score must be a number between 1 and 9999.99 (up to 2 decimal places).';
+        } else {
+            $maxScore = round((float) $maxScoreInput, 2);
+            try {
+                $ins = $pdo->prepare(
+                    'INSERT INTO assessments (class_id, category, title, max_score) VALUES (?, ?, ?, ?)'
+                );
+                $ins->execute([$classId, $category, $title, $maxScore]);
+                $newId = (int) $pdo->lastInsertId();
+
+                $_SESSION['flash_success'] = 'Assessment "' . $title . '" created. You can now encode student scores below.';
+                header('Location: ' . BASE_URL . '/instructor/scores.php?class_id=' . $classId . '&assessment_id=' . $newId);
+                exit;
+            } catch (PDOException $e) {
+                if ((int) ($e->errorInfo[1] ?? 0) === 1062 || (string) $e->getCode() === '23000') {
+                    $error = 'An assessment with that title and category already exists in this class.';
+                } else {
+                    throw $e;
+                }
+            }
+        }
+    } elseif ($action === 'delete_assessment') {
+        $delId = (int) ($_POST['assessment_id'] ?? 0);
+        $del = $pdo->prepare('DELETE FROM assessments WHERE id = ? AND class_id = ?');
+        $del->execute([$delId, $classId]);
+
+        $_SESSION['flash_success'] = 'Assessment deleted.';
+        header('Location: ' . BASE_URL . '/instructor/scores.php?class_id=' . $classId);
+        exit;
+    } elseif ($action === 'save_scores') {
+        $assessmentId = (int) ($_POST['assessment_id'] ?? 0);
+
+        // Verify assessment belongs to this instructor's selected class
+        $aChk = $pdo->prepare('SELECT id, title, max_score FROM assessments WHERE id = ? AND class_id = ? LIMIT 1');
+        $aChk->execute([$assessmentId, $classId]);
+        $targetAssessment = $aChk->fetch();
+
+        if (!$targetAssessment) {
+            $error = 'Assessment not found.';
+        } else {
+            $maxScore = (float) $targetAssessment['max_score'];
+
+            // Fetch enrolled student IDs for this class
+            $eStmt = $pdo->prepare('SELECT student_id FROM enrollments WHERE class_id = ?');
+            $eStmt->execute([$classId]);
+            $validStudents = array_flip(array_map('intval', $eStmt->fetchAll(PDO::FETCH_COLUMN)));
+
+            $postedScores = $_POST['scores'] ?? [];
+            if (!is_array($postedScores)) {
+                $postedScores = [];
+            }
+
+            $toUpsert = [];
+            $toDelete = [];
+
+            foreach ($postedScores as $sid => $rawVal) {
+                $sid = (int) $sid;
+                if (!isset($validStudents[$sid])) {
+                    continue;
+                }
+                $val = trim((string) $rawVal);
+                if ($val === '') {
+                    $toDelete[] = $sid;
+                } elseif (!valid_decimal_input($val) || (float) $val < 0 || (float) $val > $maxScore) {
+                    $error = 'Every score must be a number between 0 and ' . fmt_num($maxScore) . ' (up to 2 decimal places).';
+                    break;
+                } else {
+                    $toUpsert[$sid] = round((float) $val, 2);
+                }
+            }
+
+            if ($error === '') {
+                $pdo->beginTransaction();
+                try {
+                    if (!empty($toUpsert)) {
+                        $upStmt = $pdo->prepare(
+                            'INSERT INTO scores (assessment_id, student_id, score)
+                             VALUES (?, ?, ?)
+                             ON DUPLICATE KEY UPDATE score = VALUES(score)'
+                        );
+                        foreach ($toUpsert as $sid => $sc) {
+                            $upStmt->execute([$assessmentId, $sid, $sc]);
+                        }
+                    }
+                    if (!empty($toDelete)) {
+                        $delStmt = $pdo->prepare('DELETE FROM scores WHERE assessment_id = ? AND student_id = ?');
+                        foreach ($toDelete as $sid) {
+                            $delStmt->execute([$assessmentId, $sid]);
+                        }
+                    }
+                    $pdo->commit();
+                } catch (Throwable $e) {
+                    $pdo->rollBack();
+                    throw $e;
+                }
+
+                $_SESSION['flash_success'] = 'Scores saved for "' . $targetAssessment['title'] . '".';
+                header('Location: ' . BASE_URL . '/instructor/scores.php?class_id=' . $classId . '&assessment_id=' . $assessmentId);
+                exit;
+            }
+        }
+    }
+}
+
+$success = $_SESSION['flash_success'] ?? '';
+unset($_SESSION['flash_success']);
+
+// Fetch assessments for the selected class
+$assessments = [];
+$selectedAssessment = null;
+$students = [];
+
+if ($selectedClass) {
+    $aStmt = $pdo->prepare(
+        'SELECT a.id, a.category, a.title, a.max_score, a.created_at,
+                COUNT(s.id) AS graded_count
+         FROM assessments a
+         LEFT JOIN scores s ON s.assessment_id = a.id
+         WHERE a.class_id = ?
+         GROUP BY a.id, a.category, a.title, a.max_score, a.created_at
+         ORDER BY a.created_at DESC, a.id DESC'
+    );
+    $aStmt->execute([$classId]);
+    $assessments = $aStmt->fetchAll();
+
+    $reqAssessmentId = isset($_GET['assessment_id'])
+        ? (int) $_GET['assessment_id']
+        : (int) ($_POST['assessment_id'] ?? 0);
+
+    foreach ($assessments as $a) {
+        if ((int) $a['id'] === $reqAssessmentId) {
+            $selectedAssessment = $a;
+            break;
+        }
+    }
+    if (!$selectedAssessment && !empty($assessments)) {
+        $selectedAssessment = $assessments[0];
+    }
+
+    if ($selectedAssessment) {
+        $sStmt = $pdo->prepare(
+            'SELECT u.id AS student_id, u.first_name, u.last_name, u.username,
+                    s.score, s.updated_at
+             FROM enrollments e
+             JOIN users u ON u.id = e.student_id
+             LEFT JOIN scores s ON s.assessment_id = ? AND s.student_id = u.id
+             WHERE e.class_id = ?
+             ORDER BY u.last_name ASC, u.first_name ASC, u.id ASC'
+        );
+        $sStmt->execute([(int) $selectedAssessment['id'], $classId]);
+        $students = $sStmt->fetchAll();
+    }
+}
+
+$pageTitle = 'Assessments & scores';
+require __DIR__ . '/../includes/header.php';
+?>
+
+<header class="page-head">
+  <a class="back-link" href="<?= BASE_URL ?>/instructor/dashboard.php">
+    <i class="bi bi-arrow-left" aria-hidden="true"></i> Back to dashboard
+  </a>
+  <div class="d-flex flex-wrap justify-content-between align-items-end gap-3">
+    <div>
+      <h1>Assessments &amp; scores</h1>
+      <p>Create activities, labs, quizzes, and exams, then encode scores for enrolled students.</p>
+    </div>
+    <?php if (!empty($classes)): ?>
+      <form method="get" class="d-flex align-items-center gap-2">
+        <label for="class_id" class="form-label mb-0 text-nowrap">Class:</label>
+        <select id="class_id" name="class_id" class="form-select" onchange="this.form.submit()">
+          <?php foreach ($classes as $c): ?>
+            <option value="<?= (int) $c['id'] ?>" <?= (int) $c['id'] === $classId ? 'selected' : '' ?>>
+              <?= e($c['name']) ?> (<?= e($c['class_code']) ?>)
+            </option>
+          <?php endforeach; ?>
+        </select>
+      </form>
+    <?php endif; ?>
+  </div>
+</header>
+
+<?php if ($success): ?>
+  <div class="alert alert-success" role="status"><?= e($success) ?></div>
+<?php endif; ?>
+<?php if ($error): ?>
+  <div class="alert alert-danger" role="alert"><?= e($error) ?></div>
+<?php endif; ?>
+
+<?php if (empty($classes)): ?>
+  <section class="records p-4">
+    <p class="mb-3 text-secondary">You need to create a class before adding assessments and encoding scores.</p>
+    <a class="btn btn-primary" href="<?= BASE_URL ?>/instructor/classes.php">Go to My classes</a>
+  </section>
+<?php else: ?>
+  <div class="row g-4">
+    <div class="col-lg-4">
+      <section class="records mb-4" aria-labelledby="new-assessment-heading">
+        <div class="records-title" id="new-assessment-heading">New assessment — <?= e($selectedClass['name']) ?></div>
+        <form method="post" class="p-3 p-md-4" novalidate>
+          <input type="hidden" name="csrf" value="<?= e(csrf_token()) ?>">
+          <input type="hidden" name="action" value="create_assessment">
+          <input type="hidden" name="class_id" value="<?= $classId ?>">
+
+          <div class="mb-3">
+            <label for="category" class="form-label">Category</label>
+            <select id="category" name="category" class="form-select" required>
+              <?php foreach ($categories as $key => $label): ?>
+                <option value="<?= e($key) ?>" <?= $category === $key ? 'selected' : '' ?>><?= e($label) ?></option>
+              <?php endforeach; ?>
+            </select>
+          </div>
+
+          <div class="mb-3">
+            <label for="title" class="form-label">Title</label>
+            <input id="title" name="title" type="text" class="form-control" maxlength="120"
+                   placeholder="e.g. Quiz 1 — HTML Fundamentals"
+                   value="<?= e($title) ?>" required>
+          </div>
+
+          <div class="mb-3">
+            <label for="max_score" class="form-label">Max score (total items/points)</label>
+            <input id="max_score" name="max_score" type="number" class="form-control"
+                   min="0.01" max="9999.99" step="0.01"
+                   value="<?= e($maxScoreInput) ?>" required>
+          </div>
+
+          <button type="submit" class="btn btn-primary w-100">
+            <i class="bi bi-plus-lg me-1" aria-hidden="true"></i> Add assessment
+          </button>
+        </form>
+      </section>
+
+      <section class="records" aria-labelledby="assessments-list-heading">
+        <div class="records-title" id="assessments-list-heading">
+          Assessments in this class (<?= count($assessments) ?>)
+        </div>
+        <?php if (empty($assessments)): ?>
+          <div class="p-3 p-md-4 text-secondary small">
+            No assessments created for this class yet.
+          </div>
+        <?php else: ?>
+          <?php foreach ($assessments as $a):
+            $active = $selectedAssessment && (int) $a['id'] === (int) $selectedAssessment['id'];
+            $url = BASE_URL . '/instructor/scores.php?class_id=' . $classId . '&assessment_id=' . (int) $a['id'];
+          ?>
+            <div class="record-row record-row-link <?= $active ? 'record-row-active' : '' ?>">
+              <div class="record-text">
+                <div class="d-flex align-items-center gap-2 mb-1">
+                  <span class="cat-badge"><?= e($categories[$a['category']] ?? ucfirst($a['category'])) ?></span>
+                  <span class="text-secondary small">Max: <?= e(fmt_num($a['max_score'])) ?></span>
+                </div>
+                <h2>
+                  <a class="text-reset text-decoration-none" href="<?= e($url) ?>">
+                    <?= e($a['title']) ?>
+                  </a>
+                </h2>
+                <p class="small text-secondary mt-1">
+                  <?= (int) $a['graded_count'] ?> scored &middot; <?= e(date('M j, Y', strtotime($a['created_at']))) ?>
+                </p>
+              </div>
+              <a class="btn <?= $active ? 'btn-primary' : 'btn-outline-primary' ?> btn-sm" href="<?= e($url) ?>">
+                <?= $active ? 'Selected' : 'Select' ?>
+              </a>
+            </div>
+          <?php endforeach; ?>
+        <?php endif; ?>
+      </section>
+    </div>
+
+    <div class="col-lg-8">
+      <?php if (!$selectedAssessment): ?>
+        <section class="records p-4 text-secondary">
+          Create an assessment on the left to start encoding scores for <?= e($selectedClass['name']) ?>.
+        </section>
+      <?php else: ?>
+        <section class="records" aria-labelledby="encode-heading">
+          <div class="records-title d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <div>
+              <span class="cat-badge me-2"><?= e($categories[$selectedAssessment['category']] ?? $selectedAssessment['category']) ?></span>
+              <span id="encode-heading"><?= e($selectedAssessment['title']) ?></span>
+              <span class="text-secondary fw-normal ms-2">(Max score: <?= e(fmt_num($selectedAssessment['max_score'])) ?>)</span>
+            </div>
+            <form method="post" onsubmit="return confirm('Delete this assessment and all its recorded scores?');">
+              <input type="hidden" name="csrf" value="<?= e(csrf_token()) ?>">
+              <input type="hidden" name="action" value="delete_assessment">
+              <input type="hidden" name="class_id" value="<?= $classId ?>">
+              <input type="hidden" name="assessment_id" value="<?= (int) $selectedAssessment['id'] ?>">
+              <button type="submit" class="btn btn-outline-danger btn-sm">Delete</button>
+            </form>
+          </div>
+
+          <?php if (empty($students)): ?>
+            <div class="p-4 text-secondary">
+              No students are enrolled in <strong><?= e($selectedClass['name']) ?></strong> yet.
+              Share class code <span class="class-code"><?= e($selectedClass['class_code']) ?></span> so students can join.
+            </div>
+          <?php else: ?>
+            <form method="post" novalidate>
+              <input type="hidden" name="csrf" value="<?= e(csrf_token()) ?>">
+              <input type="hidden" name="action" value="save_scores">
+              <input type="hidden" name="class_id" value="<?= $classId ?>">
+              <input type="hidden" name="assessment_id" value="<?= (int) $selectedAssessment['id'] ?>">
+
+              <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0">
+                  <thead class="table-light">
+                    <tr>
+                      <th scope="col" class="ps-3">Student</th>
+                      <th scope="col">Username</th>
+                      <th scope="col" style="width: 175px;">Score (out of <?= e(fmt_num($selectedAssessment['max_score'])) ?>)</th>
+                      <th scope="col" class="pe-3 text-end">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <?php foreach ($students as $st):
+                      $sid = (int) $st['student_id'];
+                      $currentVal = $_POST['scores'][$sid] ?? ($st['score'] !== null ? fmt_num($st['score']) : '');
+                    ?>
+                      <tr>
+                        <td class="ps-3 fw-semibold">
+                          <label for="score_<?= $sid ?>" class="mb-0">
+                            <?= e(trim($st['first_name'] . ' ' . $st['last_name'])) ?>
+                          </label>
+                        </td>
+                        <td class="text-secondary small"><?= e($st['username']) ?></td>
+                        <td>
+                          <div class="input-group input-group-sm">
+                            <input id="score_<?= $sid ?>"
+                                   name="scores[<?= $sid ?>]"
+                                   type="number"
+                                   class="form-control text-end"
+                                   min="0"
+                                   max="<?= e(fmt_num($selectedAssessment['max_score'])) ?>"
+                                   step="0.01"
+                                   placeholder="—"
+                                   value="<?= e((string) $currentVal) ?>">
+                            <span class="input-group-text text-secondary">/ <?= e(fmt_num($selectedAssessment['max_score'])) ?></span>
+                          </div>
+                        </td>
+                        <td class="pe-3 text-end small">
+                          <?php if ($st['score'] !== null): ?>
+                            <span class="text-success fw-semibold">Recorded</span>
+                          <?php else: ?>
+                            <span class="text-secondary">Not graded</span>
+                          <?php endif; ?>
+                        </td>
+                      </tr>
+                    <?php endforeach; ?>
+                  </tbody>
+                </table>
+              </div>
+
+              <div class="p-3 bg-light border-top d-flex justify-content-between align-items-center">
+                <span class="text-secondary small">Leave a score blank if not yet graded.</span>
+                <button type="submit" class="btn btn-primary">
+                  <i class="bi bi-check2-circle me-1" aria-hidden="true"></i> Save scores
+                </button>
+              </div>
+            </form>
+          <?php endif; ?>
+        </section>
+      <?php endif; ?>
+    </div>
+  </div>
+<?php endif; ?>
+
+<?php require __DIR__ . '/../includes/footer.php'; ?>
+

@@ -1,0 +1,130 @@
+<?php
+require_once __DIR__ . '/config.php';
+
+// Reads environment variables on online hosts; falls back to XAMPP defaults locally.
+$dbHost = getenv('DB_HOST') ?: 'localhost';
+$dbPort = getenv('DB_PORT') ?: '3306';
+$dbName = getenv('DB_NAME') ?: 'mindtech_portal';
+$dbUser = getenv('DB_USER') ?: 'root';
+$dbPass = getenv('DB_PASS') !== false ? getenv('DB_PASS') : '';
+
+$dbOptions = [
+    PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
+    PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+    PDO::ATTR_EMULATE_PREPARES   => false,
+];
+
+function db_fail(Throwable $e): never {
+    error_log($e->getMessage());
+    http_response_code(500);
+    exit('Database error. Check config/database.php and that MySQL is running.');
+}
+
+// Runs database/schema.sql statement by statement (skips CREATE DATABASE / USE,
+// because the database name comes from this file).
+function run_schema(PDO $pdo): void {
+    $sql = file_get_contents(__DIR__ . '/../database/schema.sql');
+    $sql = preg_replace('/--.*$/m', '', $sql);             // strip comments
+    foreach (array_filter(array_map('trim', explode(';', $sql))) as $stmt) {
+        if (preg_match('/^(CREATE DATABASE|USE)\b/i', $stmt)) continue;
+        $pdo->exec($stmt);
+    }
+}
+
+try {
+    $dsn = "mysql:host=$dbHost;port=$dbPort;dbname=$dbName;charset=utf8mb4";
+    try {
+        $pdo = new PDO($dsn, $dbUser, $dbPass, $dbOptions);
+    } catch (PDOException $e) {
+        $code = (int) ($e->errorInfo[1] ?? $e->getCode());
+        if ($code !== 1049 || !AUTO_INSTALL || !preg_match('/^[A-Za-z0-9_]+$/', $dbName)) {
+            throw $e;
+        }
+        // Database does not exist yet: create it, then connect to it
+        $server = new PDO("mysql:host=$dbHost;port=$dbPort;charset=utf8mb4", $dbUser, $dbPass, $dbOptions);
+        $server->exec("CREATE DATABASE IF NOT EXISTS `$dbName` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
+        $pdo = new PDO($dsn, $dbUser, $dbPass, $dbOptions);
+    }
+
+    // Create the tables and sample accounts if they are missing, or migrate existing schema
+    if (AUTO_INSTALL) {
+        if ($pdo->query("SHOW TABLES LIKE 'users'")->fetchColumn() === false) {
+            run_schema($pdo);
+        } elseif (empty($_SESSION['schema_v4_synced'])) {
+            // 1. Rename users.email -> users.username if upgrading from an earlier schema
+            if ($pdo->query("SHOW COLUMNS FROM users LIKE 'username'")->fetchColumn() === false
+                && $pdo->query("SHOW COLUMNS FROM users LIKE 'email'")->fetchColumn() !== false) {
+                $pdo->exec("ALTER TABLE users CHANGE COLUMN email username VARCHAR(120) NOT NULL");
+            }
+
+            // 2. Ensure sample accounts use role-only display names and short usernames
+            $pdo->exec("UPDATE IGNORE users SET username = 'admin',      first_name = 'Admin',      last_name = '' WHERE username IN ('admin@mindtech.test', 'admin')");
+            $pdo->exec("UPDATE IGNORE users SET username = 'instructor', first_name = 'Instructor', last_name = '' WHERE username IN ('instructor@mindtech.test', 'instructor')");
+            $pdo->exec("UPDATE IGNORE users SET username = 'student',    first_name = 'Student',    last_name = '' WHERE username IN ('student@mindtech.test', 'student')");
+
+            // 3. Add start_time and end_time to classes if upgrading from an earlier schema
+            if ($pdo->query("SHOW COLUMNS FROM classes LIKE 'start_time'")->fetchColumn() === false) {
+                $pdo->exec("ALTER TABLE classes ADD COLUMN start_time TIME NOT NULL DEFAULT '08:00:00' AFTER description, ADD COLUMN end_time TIME NOT NULL DEFAULT '10:00:00' AFTER start_time");
+            }
+
+            // 4. Add time_in column to attendance if upgrading from an earlier schema
+            if ($pdo->query("SHOW COLUMNS FROM attendance LIKE 'time_in'")->fetchColumn() === false) {
+                $pdo->exec("ALTER TABLE attendance ADD COLUMN time_in TIME NULL DEFAULT NULL AFTER status");
+            }
+
+            // 5. Add unique constraint on (instructor_id, name) in classes if missing
+            if ($pdo->query("SHOW INDEX FROM classes WHERE Key_name = 'uq_instructor_class_name'")->fetchColumn() === false) {
+                // Deduplicate any identical class names for the same instructor before adding unique key
+                $pdo->exec(
+                    "UPDATE classes c1
+                     JOIN classes c2
+                       ON c1.instructor_id = c2.instructor_id
+                      AND c1.name = c2.name
+                      AND c1.id > c2.id
+                     SET c1.name = CONCAT(LEFT(c1.name, 108), ' (', c1.class_code, ')')"
+                );
+                $pdo->exec("ALTER TABLE classes ADD UNIQUE KEY uq_instructor_class_name (instructor_id, name)");
+            }
+
+            // 6. Add unique constraint on (class_id, category, title) in assessments if missing
+            if ($pdo->query("SHOW INDEX FROM assessments WHERE Key_name = 'uq_class_assessment'")->fetchColumn() === false) {
+                $pdo->exec(
+                    "UPDATE assessments a1
+                     JOIN assessments a2
+                       ON a1.class_id = a2.class_id
+                      AND a1.category = a2.category
+                      AND a1.title = a2.title
+                      AND a1.id > a2.id
+                     SET a1.title = CONCAT(LEFT(a1.title, 110), ' (#', a1.id, ')')"
+                );
+                $pdo->exec("ALTER TABLE assessments ADD UNIQUE KEY uq_class_assessment (class_id, category, title)");
+            }
+
+            if (session_status() === PHP_SESSION_ACTIVE) {
+                $_SESSION['schema_v4_synced'] = true;
+            }
+        }
+    }
+
+    // Verify active account status & role integrity for any logged-in session
+    if (session_status() === PHP_SESSION_ACTIVE && isset($_SESSION['user_id'])) {
+        $chkStmt = $pdo->prepare('SELECT role, first_name, last_name, status FROM users WHERE id = ? LIMIT 1');
+        $chkStmt->execute([(int) $_SESSION['user_id']]);
+        $activeUser = $chkStmt->fetch();
+
+        if (!$activeUser || $activeUser['status'] !== 'active') {
+            if (function_exists('logout_user')) {
+                logout_user();
+            } else {
+                $_SESSION = [];
+                session_destroy();
+            }
+            header('Location: ' . BASE_URL . '/login.php');
+            exit;
+        }
+        $_SESSION['role'] = $activeUser['role'];
+        $_SESSION['name'] = trim($activeUser['first_name'] . ' ' . $activeUser['last_name']);
+    }
+} catch (Throwable $e) {
+    db_fail($e);
+}

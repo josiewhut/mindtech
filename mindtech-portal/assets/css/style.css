@@ -1,0 +1,96 @@
+/* Bootstrap handles layout and components; project styling lives here.
+   Look: school records office. Deep green, slate text, brass used only on the seal. */
+:root{
+  --mt-ink:#1d2733;
+  --mt-green:#14584b;
+  --mt-green-dark:#0f463c;
+  --mt-brass:#a8791c;
+  --mt-paper:#f5f6f7;
+  --mt-line:#dde1e6;
+  --mt-muted:#5f6b7a;
+
+  --bs-primary:var(--mt-green); --bs-primary-rgb:20,88,75;
+  --bs-body-bg:var(--mt-paper); --bs-body-color:var(--mt-ink);
+  --bs-border-color:var(--mt-line); --bs-border-radius:.4rem;
+  --bs-link-color:var(--mt-green); --bs-link-hover-color:var(--mt-green-dark);
+  --bs-font-sans-serif:"Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif;
+}
+h1,h2,h3,.letterhead-name{font-family:"Source Serif 4",Georgia,"Times New Roman",serif}
+
+.btn-primary{
+  --bs-btn-bg:var(--mt-green); --bs-btn-border-color:var(--mt-green);
+  --bs-btn-hover-bg:var(--mt-green-dark); --bs-btn-hover-border-color:var(--mt-green-dark);
+  --bs-btn-active-bg:#0b372f; --bs-btn-active-border-color:#0b372f;
+  --bs-btn-focus-shadow-rgb:20,88,75; font-weight:600;
+}
+.form-control:focus{border-color:var(--mt-green);box-shadow:0 0 0 .25rem rgba(20,88,75,.18)}
+.form-label{font-weight:600;font-size:.92rem}
+
+/* ---------- Letterhead (seal + name) ---------- */
+.seal{
+  display:inline-grid;place-items:center;flex:none;width:42px;height:42px;border-radius:50%;
+  background:var(--mt-green);color:#fff;font-family:"Source Serif 4",Georgia,serif;
+  font-weight:700;font-size:.95rem;letter-spacing:.02em;
+  box-shadow:0 0 0 2px #fff,0 0 0 3.5px var(--mt-brass);
+}
+.letterhead{display:flex;align-items:center;gap:.85rem;color:var(--mt-ink);text-decoration:none}
+.letterhead:hover{color:var(--mt-ink)}
+.letterhead-name{font-weight:700;font-size:1.15rem;line-height:1.1;display:block}
+.letterhead-sub{font-size:.78rem;color:var(--mt-muted);display:block}
+.letterhead-lg{flex-direction:column;text-align:center;gap:.9rem}
+.letterhead-lg .seal{width:58px;height:58px;font-size:1.25rem}
+.letterhead-lg .letterhead-name{font-size:1.5rem}
+
+/* ---------- Login ---------- */
+.login-page{background:var(--mt-paper);min-height:100vh;display:flex}
+.login-wrap{margin:auto;width:100%;max-width:430px;padding:2rem 1rem}
+.login-panel{background:#fff;border:1px solid var(--mt-line);border-radius:.5rem;padding:1.9rem}
+.login-panel h1{font-size:1.5rem;font-weight:600;margin:0 0 .25rem}
+.login-note{text-align:center;color:var(--mt-muted);font-size:.84rem;margin:1.25rem 0 0}
+
+/* ---------- App shell ---------- */
+.mt-nav{background:#fff;border-top:3px solid var(--mt-green);border-bottom:1px solid var(--mt-line)}
+.role-tag{
+  border:1px solid var(--mt-line);border-radius:4px;padding:.1rem .5rem;
+  font-size:.78rem;color:var(--mt-muted);text-transform:capitalize;
+}
+
+.page-head{padding-bottom:1rem;margin-bottom:1.5rem;border-bottom:1px solid var(--mt-line)}
+.page-head h1{font-size:clamp(1.6rem,3vw,2.1rem);font-weight:600;margin:0 0 .25rem}
+.page-head p{margin:0;color:var(--mt-muted)}
+
+.records{background:#fff;border:1px solid var(--mt-line);border-radius:.5rem;overflow:hidden}
+.records-title{padding:.8rem 1.25rem;border-bottom:1px solid var(--mt-line);background:#fafbfb;font-weight:600;font-size:.95rem}
+.record-row{position:relative;display:flex;align-items:center;gap:1rem;padding:1rem 1.25rem;border-bottom:1px solid var(--mt-line)}
+.record-row:last-child{border-bottom:0}
+.record-row-link:hover{background:#f8faf9}
+.record-row-active{background:#eef5f3;border-left:3px solid var(--mt-green)}
+.cat-badge{
+  display:inline-block;padding:.12rem .48rem;border-radius:4px;
+  font-size:.74rem;font-weight:600;text-transform:uppercase;letter-spacing:.03em;
+  background:#e9f2ef;color:var(--mt-green-dark);border:1px solid #c5dbd5;
+}
+.record-icon{color:var(--mt-green);font-size:1.25rem;width:1.5rem;text-align:center;flex:none}
+.record-text{flex:1;min-width:0}
+.record-text h2{font-family:inherit;font-size:1rem;font-weight:600;margin:0}
+.record-text p{margin:0;color:var(--mt-muted);font-size:.9rem}
+.status{font-size:.8rem;color:var(--mt-muted);white-space:nowrap}
+
+.back-link{display:inline-flex;align-items:center;gap:.35rem;font-size:.88rem;color:var(--mt-muted);text-decoration:none;margin-bottom:.5rem}
+.back-link:hover{color:var(--mt-green)}
+.class-code{
+  font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;
+  font-size:.95rem;font-weight:700;letter-spacing:.12em;
+  background:#f0f5f3;color:var(--mt-green-dark);
+  border:1px solid #c5dbd5;border-radius:.35rem;padding:.25rem .6rem;
+  display:inline-block;user-select:all;
+}
+.code-input{
+  font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;
+  letter-spacing:.14em;text-transform:uppercase;font-weight:600;
+}
+
+@media (max-width:575.98px){
+  .record-row{align-items:flex-start;flex-wrap:wrap}
+  .status{width:100%;padding-left:2.5rem}
+}
