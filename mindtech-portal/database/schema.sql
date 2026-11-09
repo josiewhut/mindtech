@@ -20,8 +20,6 @@ CREATE TABLE classes (
   instructor_id INT UNSIGNED NOT NULL,
   name          VARCHAR(120) NOT NULL,
   description   VARCHAR(255) NULL,
-  start_time    TIME NOT NULL DEFAULT '08:00:00',
-  end_time      TIME NOT NULL DEFAULT '10:00:00',
   class_code    CHAR(8) NOT NULL,
   created_at    TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   UNIQUE KEY uq_class_code (class_code),
@@ -69,6 +67,21 @@ CREATE TABLE scores (
   UNIQUE KEY uq_score (assessment_id, student_id),
   FOREIGN KEY (assessment_id) REFERENCES assessments(id) ON DELETE CASCADE,
   FOREIGN KEY (student_id)    REFERENCES users(id)       ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+-- Attendance sessions uploaded by the instructor (date + start/end time window + unique QR token + classroom Wi-Fi IP)
+CREATE TABLE attendance_sessions (
+  id           INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  class_id     INT UNSIGNED NOT NULL,
+  session_date DATE NOT NULL,
+  start_time   TIME NOT NULL,
+  end_time     TIME NOT NULL,
+  qr_token     CHAR(32) NOT NULL,
+  wifi_ip      VARCHAR(45) DEFAULT NULL,
+  created_at   TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_class_session (class_id, session_date),
+  UNIQUE KEY uq_session_qr (qr_token),
+  FOREIGN KEY (class_id) REFERENCES classes(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
 CREATE TABLE attendance (

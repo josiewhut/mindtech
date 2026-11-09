@@ -25,7 +25,7 @@ function fmt_num(string|float|int|null $n): string {
 
 // Fetch all classes across the portal
 $cStmt = $pdo->query(
-    'SELECT c.id, c.name, c.class_code, c.start_time, c.end_time,
+    'SELECT c.id, c.name, c.class_code,
             u.first_name AS inst_first, u.last_name AS inst_last
      FROM classes c
      JOIN users u ON u.id = c.instructor_id
@@ -53,13 +53,14 @@ $selectedAssessment = null;
 $students = [];
 
 $sessions = [];
+$selectedSession = null;
 $selectedDate = '';
 $attStudents = [];
 $standingData = null;
 
 if ($selectedClass) {
     if ($view === 'standing') {
-        sync_expired_attendance($pdo, $classId, $selectedClass['end_time']);
+        sync_expired_attendance($pdo, $classId);
         $standingData = compute_class_standing($pdo, $classId);
     } elseif ($view === 'scores') {
         $aStmt = $pdo->prepare(
@@ -99,29 +100,34 @@ if ($selectedClass) {
         }
     } else {
         $reqDate = trim((string) ($_GET['date'] ?? date('Y-m-d')));
-        sync_expired_attendance($pdo, $classId, $selectedClass['end_time'], $reqDate);
+        sync_expired_attendance($pdo, $classId);
 
         $sessStmt = $pdo->prepare(
-            'SELECT session_date,
-                    SUM(status = "present") AS present_count,
-                    SUM(status = "late")    AS late_count,
-                    SUM(status = "absent")  AS absent_count,
-                    SUM(status = "excused") AS excused_count
-             FROM attendance
-             WHERE class_id = ?
-             GROUP BY session_date
-             ORDER BY session_date DESC'
+            'SELECT s.session_date, s.start_time, s.end_time,
+                    COALESCE(SUM(a.status = "present"), 0) AS present_count,
+                    COALESCE(SUM(a.status = "late"), 0)    AS late_count,
+                    COALESCE(SUM(a.status = "absent"), 0)  AS absent_count,
+                    COALESCE(SUM(a.status = "excused"), 0) AS excused_count
+             FROM attendance_sessions s
+             LEFT JOIN attendance a
+                    ON a.class_id = s.class_id
+                   AND a.session_date = s.session_date
+             WHERE s.class_id = ?
+             GROUP BY s.session_date, s.start_time, s.end_time
+             ORDER BY s.session_date DESC'
         );
         $sessStmt->execute([$classId]);
         $sessions = $sessStmt->fetchAll();
 
         foreach ($sessions as $sess) {
             if ($sess['session_date'] === $reqDate) {
+                $selectedSession = $sess;
                 $selectedDate = $reqDate;
                 break;
             }
         }
-        if ($selectedDate === '' && !empty($sessions)) {
+        if (!$selectedSession && !empty($sessions)) {
+            $selectedSession = $sessions[0];
             $selectedDate = $sessions[0]['session_date'];
         }
 
@@ -382,6 +388,9 @@ require __DIR__ . '/../includes/header.php';
             ?>
               <div class="record-row record-row-link <?= $active ? 'record-row-active' : '' ?>">
                 <div class="record-text">
+                  <div class="text-secondary small mb-1">
+                    <?= e(fmt_time($sess['start_time'])) ?> – <?= e(fmt_time($sess['end_time'])) ?>
+                  </div>
                   <h2>
                     <a class="text-reset text-decoration-none" href="<?= e($url) ?>">
                       <?= e(date('F j, Y', strtotime($d))) ?>
@@ -413,7 +422,7 @@ require __DIR__ . '/../includes/header.php';
             <div class="records-title d-flex flex-wrap justify-content-between align-items-center gap-2">
               <span id="att-table-heading">Attendance — <?= e(date('F j, Y', strtotime($selectedDate))) ?></span>
               <span class="text-secondary small fw-normal">
-                Schedule: <?= e(fmt_time($selectedClass['start_time'])) ?> – <?= e(fmt_time($selectedClass['end_time'])) ?>
+                Schedule: <?= e(fmt_time($selectedSession['start_time'])) ?> – <?= e(fmt_time($selectedSession['end_time'])) ?>
                 &middot; Instructor: <?= e(trim($selectedClass['inst_first'] . ' ' . $selectedClass['inst_last'])) ?>
               </span>
             </div>

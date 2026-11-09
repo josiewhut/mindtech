@@ -5,7 +5,7 @@ require_once __DIR__ . '/../config/database.php';
 
 // Fetch all classes with instructor name, enrolled student count, and assessment count
 $stmt = $pdo->query(
-    'SELECT c.id, c.name, c.description, c.start_time, c.end_time, c.class_code, c.created_at,
+    'SELECT c.id, c.name, c.description, c.class_code, c.created_at,
             u.first_name AS inst_first, u.last_name AS inst_last, u.username AS inst_username,
             (SELECT COUNT(*) FROM enrollments e WHERE e.class_id = c.id) AS student_count,
             (SELECT COUNT(*) FROM assessments a WHERE a.class_id = c.id) AS assessment_count
@@ -100,8 +100,6 @@ require __DIR__ . '/../includes/header.php';
           <?php endif; ?>
           <p class="small text-secondary mt-1">
             Instructor: <strong><?= e(trim($c['inst_first'] . ' ' . $c['inst_last'])) ?></strong> (<?= e($c['inst_username']) ?>)
-            &middot;
-            Schedule: <strong><?= e(fmt_time($c['start_time'])) ?> – <?= e(fmt_time($c['end_time'])) ?></strong>
             &middot;
             <?= (int) $c['student_count'] ?> <?= (int) $c['student_count'] === 1 ? 'student' : 'students' ?>
             &middot;

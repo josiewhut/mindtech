@@ -11,6 +11,7 @@ $portalTables = [
     'assessments',
     'grading_weights',
     'scores',
+    'attendance_sessions',
     'attendance',
 ];
 
@@ -149,7 +150,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $pdo->exec($stmt);
                     }
                     $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
-                    unset($_SESSION['schema_v4_synced']);
+                    unset($_SESSION['schema_v6_synced'], $_SESSION['schema_v7_synced']);
 
                     $_SESSION['flash_success'] = 'Database backup restored (' . count($execStatements) . ' SQL statements executed).';
                     header('Location: ' . BASE_URL . '/admin/backup.php');

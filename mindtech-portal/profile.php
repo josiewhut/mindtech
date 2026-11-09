@@ -1,0 +1,205 @@
+<?php
+require_once __DIR__ . '/includes/auth.php';
+require_login();   // available to admin, instructor, and student roles
+require_once __DIR__ . '/config/database.php';
+
+$userId = (int) $_SESSION['user_id'];
+
+$uStmt = $pdo->prepare(
+    'SELECT id, role, first_name, last_name, username, password_hash, status, created_at
+     FROM users
+     WHERE id = ?
+     LIMIT 1'
+);
+$uStmt->execute([$userId]);
+$account = $uStmt->fetch();
+
+if (!$account) {
+    logout_user();
+    header('Location: ' . BASE_URL . '/login.php');
+    exit;
+}
+
+$error     = '';
+$firstName = $account['first_name'];
+$lastName  = $account['last_name'];
+$username  = $account['username'];
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $action = $_POST['action'] ?? '';
+
+    if (!csrf_check($_POST['csrf'] ?? null)) {
+        $error = 'Your session expired. Reload the page and try again.';
+    } elseif ($action === 'update_details') {
+        $firstName = clean_text($_POST['first_name'] ?? '');
+        $lastName  = clean_text($_POST['last_name'] ?? '');
+        $username  = strtolower(clean_text($_POST['username'] ?? ''));
+
+        if (!valid_person_name($firstName)) {
+            $error = 'Enter a valid first name (letters only, up to 60 characters).';
+        } elseif (!valid_person_name($lastName, true)) {
+            $error = 'Enter a valid last name (letters only, up to 60 characters).';
+        } elseif (!valid_username($username)) {
+            $error = 'Username must be 3 to 60 characters, start and end with a letter or number, and contain only letters, numbers, dots, underscores, or hyphens.';
+        } else {
+            try {
+                $upd = $pdo->prepare(
+                    'UPDATE users
+                     SET first_name = ?, last_name = ?, username = ?
+                     WHERE id = ?'
+                );
+                $upd->execute([$firstName, $lastName, $username, $userId]);
+
+                $_SESSION['name'] = trim($firstName . ' ' . $lastName);
+                $_SESSION['flash_success'] = 'Your profile details have been updated.';
+                header('Location: ' . BASE_URL . '/profile.php');
+                exit;
+            } catch (PDOException $e) {
+                if ((int) ($e->errorInfo[1] ?? 0) === 1062 || (string) $e->getCode() === '23000') {
+                    $error = 'That username is already taken by another account.';
+                } else {
+                    throw $e;
+                }
+            }
+        }
+    } elseif ($action === 'update_password') {
+        $currentPassword = $_POST['current_password'] ?? '';
+        $newPassword     = $_POST['new_password'] ?? '';
+        $confirmPassword = $_POST['confirm_password'] ?? '';
+
+        if ($currentPassword === '' || !password_verify($currentPassword, $account['password_hash'])) {
+            $error = 'Your current password is incorrect.';
+        } elseif (strlen($newPassword) < 8 || strlen($newPassword) > 128) {
+            $error = 'New password must be between 8 and 128 characters.';
+        } elseif ($newPassword !== $confirmPassword) {
+            $error = 'New passwords do not match.';
+        } else {
+            $newHash = password_hash($newPassword, PASSWORD_DEFAULT);
+            $updPw = $pdo->prepare('UPDATE users SET password_hash = ? WHERE id = ?');
+            $updPw->execute([$newHash, $userId]);
+
+            session_regenerate_id(true);
+            $_SESSION['flash_success'] = 'Your password has been updated.';
+            header('Location: ' . BASE_URL . '/profile.php');
+            exit;
+        }
+    }
+}
+
+$success = $_SESSION['flash_success'] ?? '';
+unset($_SESSION['flash_success']);
+
+$pageTitle = 'My profile';
+require __DIR__ . '/includes/header.php';
+?>
+
+<header class="page-head">
+  <a class="back-link" href="<?= e(role_home($_SESSION['role'])) ?>">
+    <i class="bi bi-arrow-left" aria-hidden="true"></i> Back to dashboard
+  </a>
+  <div class="d-flex flex-wrap justify-content-between align-items-end gap-2">
+    <div>
+      <h1>Profile</h1>
+      <p>Update your name, username, and account password.</p>
+    </div>
+    <span class="text-secondary small">
+      Role: <span class="role-tag ms-1"><?= e($account['role']) ?></span>
+      &middot; Registered <?= e(date('M j, Y', strtotime($account['created_at']))) ?>
+    </span>
+  </div>
+</header>
+
+<?php if ($success): ?>
+  <div class="alert alert-success" role="status"><?= e($success) ?></div>
+<?php endif; ?>
+<?php if ($error): ?>
+  <div class="alert alert-danger" role="alert"><?= e($error) ?></div>
+<?php endif; ?>
+
+<div class="row g-4">
+  <div class="col-lg-6">
+    <section class="records h-100" aria-labelledby="details-heading">
+      <div class="records-title" id="details-heading">Account details</div>
+      <form method="post" class="p-3 p-md-4" novalidate>
+        <input type="hidden" name="csrf" value="<?= e(csrf_token()) ?>">
+        <input type="hidden" name="action" value="update_details">
+
+        <div class="row g-3 mb-3">
+          <div class="col-sm-6">
+            <label for="first_name" class="form-label">First name</label>
+            <input id="first_name" name="first_name" type="text" class="form-control"
+                   maxlength="60" value="<?= e($firstName) ?>" autocomplete="given-name" required>
+          </div>
+          <div class="col-sm-6">
+            <label for="last_name" class="form-label">Last name</label>
+            <input id="last_name" name="last_name" type="text" class="form-control"
+                   maxlength="60" value="<?= e($lastName) ?>" autocomplete="family-name">
+          </div>
+        </div>
+
+        <div class="mb-4">
+          <label for="username" class="form-label">Username</label>
+          <input id="username" name="username" type="text" class="form-control"
+                 maxlength="60" value="<?= e($username) ?>" autocomplete="username" required>
+          <div class="form-text">3–60 characters (letters, numbers, dots, underscores, or hyphens).</div>
+        </div>
+
+        <button type="submit" class="btn btn-primary">
+          <i class="bi bi-check2-circle me-1" aria-hidden="true"></i> Save account details
+        </button>
+      </form>
+    </section>
+  </div>
+
+  <div class="col-lg-6">
+    <section class="records h-100" aria-labelledby="password-heading">
+      <div class="records-title" id="password-heading">Change password</div>
+      <form method="post" class="p-3 p-md-4" novalidate>
+        <input type="hidden" name="csrf" value="<?= e(csrf_token()) ?>">
+        <input type="hidden" name="action" value="update_password">
+
+        <div class="mb-3">
+          <label for="current_password" class="form-label">Current password</label>
+          <input id="current_password" name="current_password" type="password" class="form-control"
+                 autocomplete="current-password" required>
+        </div>
+
+        <div class="mb-3">
+          <label for="new_password" class="form-label">New password</label>
+          <div class="input-group">
+            <input id="new_password" name="new_password" type="password" class="form-control"
+                   minlength="8" maxlength="128" placeholder="At least 8 characters"
+                   autocomplete="new-password" required>
+            <button class="btn btn-outline-secondary fs-6" type="button" id="toggleNewPw" aria-pressed="false">Show</button>
+          </div>
+        </div>
+
+        <div class="mb-4">
+          <label for="confirm_password" class="form-label">Confirm new password</label>
+          <input id="confirm_password" name="confirm_password" type="password" class="form-control"
+                 minlength="8" maxlength="128" placeholder="Re-enter new password"
+                 autocomplete="new-password" required>
+        </div>
+
+        <button type="submit" class="btn btn-primary">
+          <i class="bi bi-shield-lock me-1" aria-hidden="true"></i> Update password
+        </button>
+      </form>
+    </section>
+  </div>
+</div>
+
+<script>
+  const newPw = document.getElementById('new_password'), toggleBtn = document.getElementById('toggleNewPw');
+  if (newPw && toggleBtn) {
+    toggleBtn.addEventListener('click', () => {
+      const show = newPw.type === 'password';
+      newPw.type = show ? 'text' : 'password';
+      toggleBtn.textContent = show ? 'Hide' : 'Show';
+      toggleBtn.setAttribute('aria-pressed', show);
+    });
+  }
+</script>
+
+<?php require __DIR__ . '/includes/footer.php'; ?>
+

@@ -9,7 +9,7 @@ $categories = grade_categories();
 
 // Fetch all classes this student is enrolled in
 $cStmt = $pdo->prepare(
-    'SELECT c.id, c.name, c.class_code, c.end_time,
+    'SELECT c.id, c.name, c.class_code,
             u.first_name AS inst_first, u.last_name AS inst_last
      FROM enrollments e
      JOIN classes c ON c.id = e.class_id
@@ -35,7 +35,7 @@ if (!$selectedClass && !empty($classes)) {
 $classId = $selectedClass ? (int) $selectedClass['id'] : 0;
 
 if ($selectedClass) {
-    sync_expired_attendance($pdo, $classId, $selectedClass['end_time']);
+    sync_expired_attendance($pdo, $classId);
 }
 $standing = $selectedClass ? compute_class_standing($pdo, $classId, $studentId) : null;
 $myRow = ($standing && isset($standing['students'][$studentId])) ? $standing['students'][$studentId] : null;

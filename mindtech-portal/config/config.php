@@ -25,3 +25,7 @@ define('ICONS_CSS_SRI', 'sha384-XGjxtQfXaH2tnPFa9x+ruJTuLE3Aa6LhHSWRr1XeTyhezb4a
 
 // Heading font (Source Serif 4) from Google Fonts. No integrity hash: Google serves different CSS per browser.
 define('FONTS_CSS', 'https://fonts.googleapis.com/css2?family=Source+Serif+4:wght@400;600;700&display=swap');
+
+// QR code generator and scanner libraries from the jsDelivr CDN (used for QR-based attendance time-in).
+define('QRCODE_JS', 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js');
+define('HTML5_QRCODE_JS', 'https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js');

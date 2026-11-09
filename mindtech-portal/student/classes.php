@@ -44,7 +44,7 @@ unset($_SESSION['flash_success']);
 
 // Fetch all classes this student has joined
 $stmt = $pdo->prepare(
-    'SELECT c.id, c.name, c.description, c.start_time, c.end_time, c.class_code, e.joined_at,
+    'SELECT c.id, c.name, c.description, c.class_code, e.joined_at,
             u.first_name AS inst_first, u.last_name AS inst_last
      FROM enrollments e
      JOIN classes c ON c.id = e.class_id
@@ -114,8 +114,6 @@ require __DIR__ . '/../includes/header.php';
               <?php endif; ?>
               <p class="small text-secondary mt-1">
                 Instructor: <?= e(trim($c['inst_first'] . ' ' . $c['inst_last'])) ?>
-                &middot;
-                Schedule: <strong><?= e(fmt_time($c['start_time'])) ?> – <?= e(fmt_time($c['end_time'])) ?></strong>
                 &middot;
                 Joined <?= e(date('M j, Y', strtotime($c['joined_at']))) ?>
               </p>

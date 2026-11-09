@@ -76,6 +76,11 @@ function valid_iso_date(string $d): bool {
     return $d >= '2000-01-01' && $d <= '2100-12-31';
 }
 
+// Validates a 24-hour time string (HH:MM or HH:MM:SS).
+function valid_time_hm(string $t): bool {
+    return (bool) preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/', $t);
+}
+
 function is_logged_in(): bool {
     return isset($_SESSION['user_id'], $_SESSION['role']);
 }
@@ -91,6 +96,9 @@ function role_home(string $role): string {
 
 function require_login(): void {
     if (!is_logged_in()) {
+        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET' && !empty($_GET['qr'])) {
+            $_SESSION['after_login_redirect'] = $_SERVER['REQUEST_URI'] ?? '';
+        }
         header('Location: ' . BASE_URL . '/login.php');
         exit;
     }
@@ -131,7 +139,109 @@ function fmt_time(?string $t): string {
     return $ts !== false ? date('g:i A', $ts) : $t;
 }
 
-// Determines 'present' vs 'late' based on class start_time (10+ minutes after start_time is 'late').
+// Returns the scheme + host (+ optional port) for QR code links.
+// When accessed via localhost/127.0.0.1 on XAMPP, substitutes the machine's LAN IPv4 address
+// so phone cameras on the same Wi-Fi/hotspot can open the scanned link directly.
+function qr_origin(): string {
+    $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+            || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https');
+    $scheme = $isHttps ? 'https' : 'http';
+    $rawHost = $_SERVER['HTTP_HOST'] ?? 'localhost';
+    $parts = explode(':', $rawHost, 2);
+    $host = strtolower($parts[0]);
+    $port = isset($parts[1]) ? ':' . $parts[1] : '';
+
+    if ($host === 'localhost' || $host === '127.0.0.1' || $host === '[::1]') {
+        $ips = @gethostbynamel((string) @gethostname()) ?: [];
+        foreach ($ips as $ip) {
+            if ($ip !== '127.0.0.1' && !str_starts_with($ip, '192.168.56.') && !str_starts_with($ip, '169.254.')) {
+                $host = $ip;
+                break;
+            }
+        }
+    }
+    return $scheme . '://' . $host . $port;
+}
+
+// Returns the client's network IP address (resolving loopback on local XAMPP to the machine's Wi-Fi/LAN IPv4).
+function client_network_ip(): string {
+    $candidates = [];
+    foreach (['HTTP_CF_CONNECTING_IP', 'HTTP_X_FORWARDED_FOR', 'HTTP_X_REAL_IP', 'REMOTE_ADDR'] as $key) {
+        if (!empty($_SERVER[$key])) {
+            foreach (explode(',', (string) $_SERVER[$key]) as $part) {
+                $ip = trim($part);
+                if (stripos($ip, '::ffff:') === 0) {
+                    $ip = substr($ip, 7);
+                }
+                if (filter_var($ip, FILTER_VALIDATE_IP)) {
+                    $candidates[] = $ip;
+                }
+            }
+        }
+    }
+    $ip = $candidates[0] ?? '127.0.0.1';
+    if ($ip === '127.0.0.1' || $ip === '::1') {
+        $lanIps = @gethostbynamel((string) @gethostname()) ?: [];
+        foreach ($lanIps as $lanIp) {
+            if ($lanIp !== '127.0.0.1' && !str_starts_with($lanIp, '192.168.56.') && !str_starts_with($lanIp, '169.254.')) {
+                return $lanIp;
+            }
+        }
+    }
+    return $ip;
+}
+
+function is_private_ipv4(string $ip): bool {
+    if (!filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
+        return false;
+    }
+    return !filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4 | FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE);
+}
+
+// Verifies that the scanning student is on the same classroom Wi-Fi network as the instructor's session.
+// - Online hosting (public IP): requires matching public IPv4 or matching IPv6 /64 router prefix.
+// - Local XAMPP / intranet (private IPv4): requires matching /24 LAN subnet (e.g. 192.168.1.x).
+function same_wifi_network(?string $sessionIp, string $clientIp): bool {
+    $sessionIp = trim((string) $sessionIp);
+    $clientIp  = trim($clientIp);
+    if ($sessionIp === '') {
+        return true;
+    }
+    if ($sessionIp === $clientIp) {
+        return true;
+    }
+    if (is_private_ipv4($sessionIp) && is_private_ipv4($clientIp)) {
+        $sParts = explode('.', $sessionIp);
+        $cParts = explode('.', $clientIp);
+        return isset($sParts[2], $cParts[2])
+            && $sParts[0] === $cParts[0]
+            && $sParts[1] === $cParts[1]
+            && $sParts[2] === $cParts[2];
+    }
+    if (filter_var($sessionIp, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6)
+        && filter_var($clientIp, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6)) {
+        $sBin = @inet_pton($sessionIp);
+        $cBin = @inet_pton($clientIp);
+        if ($sBin !== false && $cBin !== false) {
+            return substr($sBin, 0, 8) === substr($cBin, 0, 8);
+        }
+    }
+    return false;
+}
+
+function format_wifi_scope(?string $ip): string {
+    $ip = trim((string) $ip);
+    if ($ip === '') {
+        return 'Any network';
+    }
+    if (is_private_ipv4($ip)) {
+        $parts = explode('.', $ip);
+        return $parts[0] . '.' . $parts[1] . '.' . $parts[2] . '.* (Classroom Wi-Fi LAN)';
+    }
+    return $ip . ' (Classroom Wi-Fi)';
+}
+
+// Determines 'present' vs 'late' based on the uploaded session's start_time (10+ minutes after start_time is 'late').
 function compute_time_in_status(string $startTime, string $nowTime): string {
     $startSec = strtotime('1970-01-01 ' . $startTime);
     $nowSec   = strtotime('1970-01-01 ' . $nowTime);
@@ -139,31 +249,18 @@ function compute_time_in_status(string $startTime, string $nowTime): string {
 }
 
 // Automatically marks enrolled students without an attendance record as 'absent'
-// once the session has ended (past dates that had a session, or today's date when current time > class end_time).
-function sync_expired_attendance(PDO $pdo, int $classId, string $endTime, ?string $targetDate = null): void {
+// for any uploaded attendance_sessions row whose end_time has already passed.
+function sync_expired_attendance(PDO $pdo, int $classId): void {
     $today   = date('Y-m-d');
     $nowTime = date('H:i:s');
-    $endSec  = strtotime('1970-01-01 ' . $endTime);
-    $nowSec  = strtotime('1970-01-01 ' . $nowTime);
 
-    // 1. For any past session date that already has attendance records, mark missing enrolled students absent
-    $pastStmt = $pdo->prepare(
+    $stmt = $pdo->prepare(
         'INSERT IGNORE INTO attendance (class_id, student_id, session_date, status, time_in)
          SELECT e.class_id, e.student_id, s.session_date, "absent", NULL
          FROM enrollments e
-         JOIN (SELECT DISTINCT session_date FROM attendance WHERE class_id = ? AND session_date < ?) s
-         WHERE e.class_id = ? AND DATE(e.joined_at) <= s.session_date'
+         JOIN attendance_sessions s ON s.class_id = e.class_id
+         WHERE e.class_id = ?
+           AND (s.session_date < ? OR (s.session_date = ? AND s.end_time < ?))'
     );
-    $pastStmt->execute([$classId, $today, $classId]);
-
-    // 2. If today's session is being viewed/checked and has already ended, mark missing enrolled students absent
-    if ($targetDate === $today && $nowSec > $endSec) {
-        $insStmt = $pdo->prepare(
-            'INSERT IGNORE INTO attendance (class_id, student_id, session_date, status, time_in)
-             SELECT e.class_id, e.student_id, ?, "absent", NULL
-             FROM enrollments e
-             WHERE e.class_id = ? AND DATE(e.joined_at) <= ?'
-        );
-        $insStmt->execute([$today, $classId, $today]);
-    }
+    $stmt->execute([$classId, $today, $today, $nowTime]);
 }

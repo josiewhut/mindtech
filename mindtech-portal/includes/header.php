@@ -27,9 +27,12 @@ require_login();
         <span class="letterhead-sub">Student Portal</span>
       </span>
     </a>
-    <div class="d-flex align-items-center gap-3">
-      <span class="small d-none d-sm-inline"><?= e($_SESSION['name']) ?></span>
+    <div class="d-flex align-items-center gap-2 gap-sm-3">
+      <a class="small text-reset text-decoration-none d-none d-sm-inline" href="<?= BASE_URL ?>/profile.php" title="Edit profile">
+        <?= e($_SESSION['name']) ?>
+      </a>
       <span class="role-tag"><?= e($_SESSION['role']) ?></span>
+      <a class="btn btn-outline-secondary btn-sm" href="<?= BASE_URL ?>/profile.php">Profile</a>
       <a class="btn btn-outline-secondary btn-sm" href="<?= BASE_URL ?>/logout.php">Log out</a>
     </div>
   </div>

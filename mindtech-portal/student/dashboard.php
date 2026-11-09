@@ -9,6 +9,7 @@ render_dashboard('Welcome, ' . $_SESSION['name'], 'See your scores and attendanc
     ['bi-card-checklist', 'My scores', 'Activities, labs, quizzes, and exams.', BASE_URL . '/student/scores.php'],
     ['bi-calendar-check', 'My attendance', 'Your record for each session.', BASE_URL . '/student/attendance.php'],
     ['bi-award', 'My standing', 'Your current grade in each class.', BASE_URL . '/student/standing.php'],
+    ['bi-person-gear', 'Profile', 'Edit your name, username, and password.', BASE_URL . '/profile.php'],
 ]);
 
 require __DIR__ . '/../includes/footer.php';

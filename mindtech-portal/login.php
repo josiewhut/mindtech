@@ -87,6 +87,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $ok = password_verify($password, $user['password_hash'] ?? $dummy);
 
             if ($user && $ok) {
+                $afterRedirect = $_SESSION['after_login_redirect'] ?? '';
                 session_regenerate_id(true);
                 $_SESSION = [
                     'user_id'       => (int) $user['id'],
@@ -97,6 +98,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if (password_needs_rehash($user['password_hash'], PASSWORD_DEFAULT)) {
                     $upd = $pdo->prepare('UPDATE users SET password_hash = ? WHERE id = ?');
                     $upd->execute([password_hash($password, PASSWORD_DEFAULT), $user['id']]);
+                }
+                if ($user['role'] === 'student'
+                    && $afterRedirect !== ''
+                    && str_starts_with($afterRedirect, BASE_URL . '/student/attendance.php')) {
+                    header('Location: ' . $afterRedirect);
+                    exit;
                 }
                 header('Location: ' . role_home($user['role']));
                 exit;

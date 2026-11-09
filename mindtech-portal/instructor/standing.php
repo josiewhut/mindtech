@@ -9,7 +9,7 @@ $categories = grade_categories();
 
 // Fetch all classes belonging to this instructor
 $cStmt = $pdo->prepare(
-    'SELECT id, name, class_code, end_time FROM classes WHERE instructor_id = ? ORDER BY created_at DESC, id DESC'
+    'SELECT id, name, class_code FROM classes WHERE instructor_id = ? ORDER BY created_at DESC, id DESC'
 );
 $cStmt->execute([$instructorId]);
 $classes = $cStmt->fetchAll();
@@ -82,7 +82,7 @@ $success = $_SESSION['flash_success'] ?? '';
 unset($_SESSION['flash_success']);
 
 if ($selectedClass) {
-    sync_expired_attendance($pdo, $classId, $selectedClass['end_time']);
+    sync_expired_attendance($pdo, $classId);
 }
 $standing = $selectedClass ? compute_class_standing($pdo, $classId) : null;
 $weights = $standing ? $standing['weights'] : default_grading_weights();

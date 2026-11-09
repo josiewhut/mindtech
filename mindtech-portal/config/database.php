@@ -50,7 +50,7 @@ try {
     if (AUTO_INSTALL) {
         if ($pdo->query("SHOW TABLES LIKE 'users'")->fetchColumn() === false) {
             run_schema($pdo);
-        } elseif (empty($_SESSION['schema_v4_synced'])) {
+        } elseif (empty($_SESSION['schema_v7_synced'])) {
             // 1. Rename users.email -> users.username if upgrading from an earlier schema
             if ($pdo->query("SHOW COLUMNS FROM users LIKE 'username'")->fetchColumn() === false
                 && $pdo->query("SHOW COLUMNS FROM users LIKE 'email'")->fetchColumn() !== false) {
@@ -62,10 +62,41 @@ try {
             $pdo->exec("UPDATE IGNORE users SET username = 'instructor', first_name = 'Instructor', last_name = '' WHERE username IN ('instructor@mindtech.test', 'instructor')");
             $pdo->exec("UPDATE IGNORE users SET username = 'student',    first_name = 'Student',    last_name = '' WHERE username IN ('student@mindtech.test', 'student')");
 
-            // 3. Add start_time and end_time to classes if upgrading from an earlier schema
-            if ($pdo->query("SHOW COLUMNS FROM classes LIKE 'start_time'")->fetchColumn() === false) {
-                $pdo->exec("ALTER TABLE classes ADD COLUMN start_time TIME NOT NULL DEFAULT '08:00:00' AFTER description, ADD COLUMN end_time TIME NOT NULL DEFAULT '10:00:00' AFTER start_time");
+            // 3. Create attendance_sessions table if upgrading from an earlier schema
+            if ($pdo->query("SHOW TABLES LIKE 'attendance_sessions'")->fetchColumn() === false) {
+                $pdo->exec(
+                    "CREATE TABLE attendance_sessions (
+                       id           INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                       class_id     INT UNSIGNED NOT NULL,
+                       session_date DATE NOT NULL,
+                       start_time   TIME NOT NULL,
+                       end_time     TIME NOT NULL,
+                       qr_token     CHAR(32) NOT NULL,
+                       wifi_ip      VARCHAR(45) DEFAULT NULL,
+                       created_at   TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                       UNIQUE KEY uq_class_session (class_id, session_date),
+                       UNIQUE KEY uq_session_qr (qr_token),
+                       FOREIGN KEY (class_id) REFERENCES classes(id) ON DELETE CASCADE
+                     ) ENGINE=InnoDB"
+                );
+            } else {
+                if ($pdo->query("SHOW COLUMNS FROM attendance_sessions LIKE 'qr_token'")->fetchColumn() === false) {
+                    $pdo->exec("ALTER TABLE attendance_sessions ADD COLUMN qr_token CHAR(32) NULL AFTER end_time");
+                    $pdo->exec("UPDATE attendance_sessions SET qr_token = LOWER(MD5(CONCAT(id, '-', class_id, '-', session_date, '-', RAND()))) WHERE qr_token IS NULL OR qr_token = ''");
+                    $pdo->exec("ALTER TABLE attendance_sessions MODIFY COLUMN qr_token CHAR(32) NOT NULL, ADD UNIQUE KEY uq_session_qr (qr_token)");
+                }
+                if ($pdo->query("SHOW COLUMNS FROM attendance_sessions LIKE 'wifi_ip'")->fetchColumn() === false) {
+                    $pdo->exec("ALTER TABLE attendance_sessions ADD COLUMN wifi_ip VARCHAR(45) DEFAULT NULL AFTER qr_token");
+                }
             }
+
+            // Backfill any existing attendance dates into attendance_sessions
+            $pdo->exec(
+                "INSERT IGNORE INTO attendance_sessions (class_id, session_date, start_time, end_time, qr_token)
+                 SELECT a.class_id, a.session_date, '08:00:00', '10:00:00',
+                        LOWER(MD5(CONCAT(a.class_id, '-', a.session_date, '-', RAND())))
+                 FROM (SELECT DISTINCT class_id, session_date FROM attendance) a"
+            );
 
             // 4. Add time_in column to attendance if upgrading from an earlier schema
             if ($pdo->query("SHOW COLUMNS FROM attendance LIKE 'time_in'")->fetchColumn() === false) {
@@ -74,7 +105,6 @@ try {
 
             // 5. Add unique constraint on (instructor_id, name) in classes if missing
             if ($pdo->query("SHOW INDEX FROM classes WHERE Key_name = 'uq_instructor_class_name'")->fetchColumn() === false) {
-                // Deduplicate any identical class names for the same instructor before adding unique key
                 $pdo->exec(
                     "UPDATE classes c1
                      JOIN classes c2
@@ -101,7 +131,7 @@ try {
             }
 
             if (session_status() === PHP_SESSION_ACTIVE) {
-                $_SESSION['schema_v4_synced'] = true;
+                $_SESSION['schema_v7_synced'] = true;
             }
         }
     }

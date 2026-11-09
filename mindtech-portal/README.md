@@ -52,6 +52,7 @@ mindtech-portal/
 ├── index.php                 entry point: redirects to login or the user's dashboard
 ├── login.php                 login form and student-only account creation
 ├── logout.php                destroys the session
+├── profile.php               edit account details (name, username) and change password for all roles
 ├── config/
 │   ├── config.php            BASE_URL, app name, session timeout, AUTO_INSTALL
 │   └── database.php          PDO connection; auto-creates database and tables on first run
@@ -75,19 +76,19 @@ mindtech-portal/
 │   ├── dashboard.php
 │   ├── classes.php           create classes, copy class codes, view enrolled students
 │   ├── scores.php            create assessments and encode student scores
-│   ├── attendance.php        record and review session attendance by date
+│   ├── attendance.php        upload attendance sessions, generate QR codes, and record attendance
 │   └── standing.php          configure category weights and view computed grades
 └── student/
     ├── dashboard.php
     ├── classes.php           join a class with an 8-character code, view enrolled classes
     ├── scores.php            view personal assessment scores per class
-    ├── attendance.php        time in for today and view personal session attendance
+    ├── attendance.php        scan session QR code to time in and view personal attendance
     └── standing.php          view personal computed grade and category breakdown
 ```
 
 ## Database tables
 
-`users`, `classes`, `enrollments`, `assessments`, `grading_weights`, `scores`, `attendance`. See `database/schema.sql`.
+`users`, `classes`, `enrollments`, `assessments`, `grading_weights`, `scores`, `attendance_sessions`, `attendance`. See `database/schema.sql`.
 
 ## Security & efficiency notes
 
@@ -97,7 +98,7 @@ mindtech-portal/
 - `.htaccess` rules disable directory listing (`Options -Indexes`) and block direct HTTP access to `config/`, `database/`, and `includes/`.
 - CSRF tokens verified on all state-changing forms (`login.php`, `instructor/classes.php`, `student/classes.php`); lockout for one minute after 5 failed login attempts.
 - Every protected page starts with `require_role(...)`; users who open another role's page are sent back to their own dashboard. Active account status and role are verified against `users` on every database-connected request (`config/database.php`) so deactivated accounts are logged out immediately.
-- Database-level uniqueness and referential integrity across all 7 tables (`uq_username`, `uq_class_code`, `uq_instructor_class_name`, `uq_enroll`, `uq_class_assessment`, `uq_weight`, `uq_score`, `uq_att`, and `FOREIGN KEY` constraints).
+- Database-level uniqueness and referential integrity across all 8 tables (`uq_username`, `uq_class_code`, `uq_instructor_class_name`, `uq_enroll`, `uq_class_assessment`, `uq_weight`, `uq_score`, `uq_class_session`, `uq_session_qr`, `uq_att`, and `FOREIGN KEY` constraints).
 - Shared input normalization and validation helpers (`clean_text()`, `valid_person_name()`, `valid_username()`, `valid_decimal_input()`, `valid_iso_date()` in `includes/auth.php`) enforce consistent formatting, prevent future-dated attendance or non-standard numeric inputs, and block SQL restores that target tables outside the portal.
 - All database queries use PDO prepared statements (`ATTR_EMULATE_PREPARES => false`), atomic single-query inserts (`INSERT` with duplicate-key retry for class codes; `INSERT IGNORE` on `uq_enroll` for student enrollments), and strict `ONLY_FULL_GROUP_BY`-compatible SQL; all output goes through `e()`.
 
@@ -125,6 +126,9 @@ The app is ready for online hosting (shared cPanel/Apache hosts, VPS, or cloud p
 Newest first. Updated with every change.
 
 ### 2026-11-09
+- Classroom Wi-Fi-restricted QR code session time-in (`attendance_sessions.qr_token`, `attendance_sessions.wifi_ip`, `instructor/attendance.php`, `student/attendance.php`): replaced the plain Time-in button with per-session QR codes displayed on both `instructor/attendance.php` and `student/attendance.php` and locked to the classroom Wi-Fi network (`client_network_ip()` and `same_wifi_network()` in `includes/auth.php`). Uploading an attendance session, regenerating its QR code, or clicking **Sync Wi-Fi** on `instructor/attendance.php` records the instructor's classroom Wi-Fi IP (`wifi_ip`). When a student scans the QR code (via **Scan with camera** using `HTML5_QRCODE_JS` or a phone camera), the server verifies whether they are connected to the classroom Wi-Fi and rejects scans made from home or another network.
+- Profile section for all roles (`profile.php`): added a **Profile** page accessible from `admin/dashboard.php`, `instructor/dashboard.php`, `student/dashboard.php`, and the top navigation bar (`includes/header.php`) where any logged-in user can update their name, username (with duplicate checking), and password (verifying current password).
+- Instructor-uploaded attendance sessions (`attendance_sessions`): moved attendance scheduling from a fixed class time to per-session date and time uploads in `instructor/attendance.php` (`session_date`, `start_time`, `end_time`, stored in `attendance_sessions` with `uq_class_session`). Students can **Time in** on `student/attendance.php` during the instructor's uploaded session window (marked **Present** if `< 10` mins after `start_time`, or **Late** if `>= 10` mins after `start_time`), instructors can record/override attendance with automatic timestamps, and `sync_expired_attendance()` automatically marks unmarked enrolled students **Absent** once an uploaded session's `end_time` passes.
 - Data consistency, duplicate prevention, and validation hardening: added `uq_instructor_class_name (instructor_id, name)` on `classes` and `uq_class_assessment (class_id, category, title)` on `assessments` in `database/schema.sql` (with auto-migration in `config/database.php`), live active-account verification in `config/database.php`, shared validation/normalization helpers (`clean_text()`, `valid_person_name()`, `valid_username()`, `valid_decimal_input()`, `valid_iso_date()`) in `includes/auth.php`, future-date prevention in `instructor/attendance.php`, and statement allowlisting in `admin/backup.php`.
 - Changed `email` to `username` across the entire portal: renamed `users.email` to `users.username` in `database/schema.sql` (with automatic column migration and sample account username update to `admin`, `instructor`, `student` in `config/database.php`), and updated all login, student registration, admin account management, class roster, score, attendance, and class standing views.
 - Student self-registration on `login.php`: added a **Create student account** tab (`?mode=register`) on `login.php` that allows users to register an account strictly under the `student` role (hardcoded server-side; instructor and admin accounts remain restricted to administrator creation in `admin/users.php`).
