@@ -31,6 +31,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($ins->rowCount() === 0) {
                 $error = 'You have already joined "' . $class['name'] . '".';
             } else {
+                audit_log('class.join', 'Joined class "' . $class['name'] . '".', 'class', (int) $class['id']);
                 $_SESSION['flash_success'] = 'You have joined "' . $class['name'] . '".';
                 header('Location: ' . BASE_URL . '/student/classes.php');
                 exit;

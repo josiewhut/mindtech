@@ -57,6 +57,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                      VALUES ("student", ?, ?, ?, ?, "active")'
                 );
                 $ins->execute([$firstName, $lastName, $regUsername, $hash]);
+                audit_log(
+                    'auth.register',
+                    'Student self-registered account "' . $regUsername . '".',
+                    'user',
+                    (int) $pdo->lastInsertId(),
+                    (int) $pdo->lastInsertId(),
+                    $regUsername,
+                    'student'
+                );
 
                 $_SESSION['flash_success']       = 'Student account created for ' . trim($firstName . ' ' . $lastName) . '. You can now log in.';
                 $_SESSION['registered_username'] = $regUsername;
@@ -99,6 +108,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $upd = $pdo->prepare('UPDATE users SET password_hash = ? WHERE id = ?');
                     $upd->execute([password_hash($password, PASSWORD_DEFAULT), $user['id']]);
                 }
+                audit_log('auth.login', 'Signed in successfully.', 'user', (int) $user['id'], (int) $user['id'], $username, $user['role']);
                 if ($user['role'] === 'student'
                     && $afterRedirect !== ''
                     && str_starts_with($afterRedirect, BASE_URL . '/student/attendance.php')) {
@@ -110,9 +120,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
 
             $_SESSION['fails'] = ($_SESSION['fails'] ?? 0) + 1;
+            audit_log(
+                'auth.login_failed',
+                'Failed sign-in attempt for username "' . $username . '"' . ($user ? '' : ' (no active account found)') . '.',
+                'user',
+                $user ? (int) $user['id'] : null,
+                $user ? (int) $user['id'] : null,
+                $username,
+                $user ? $user['role'] : null
+            );
             if ($_SESSION['fails'] >= 5) {
                 $_SESSION['locked_until'] = time() + 60;
                 $_SESSION['fails'] = 0;
+                audit_log('auth.lockout', 'Sign-in temporarily locked for 60 seconds after 5 failed attempts (username "' . $username . '").');
             }
             $error = 'Incorrect username or password.';
         }

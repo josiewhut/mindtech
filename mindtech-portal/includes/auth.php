@@ -139,6 +139,67 @@ function fmt_time(?string $t): string {
     return $ts !== false ? date('g:i A', $ts) : $t;
 }
 
+// Records an entry in the audit_logs table. Never throws (a logging failure must not break the request)
+// and must never be given passwords, password hashes, or QR tokens.
+// $actorId / $actorUsername / $actorRole default to the logged-in user; pass them explicitly for
+// events without a session (failed logins, registrations).
+function audit_log(
+    string $action,
+    string $details = '',
+    ?string $entityType = null,
+    ?int $entityId = null,
+    ?int $actorId = null,
+    ?string $actorUsername = null,
+    ?string $actorRole = null
+): void {
+    global $pdo;
+    if (!($pdo instanceof PDO)) {
+        return;
+    }
+    try {
+        if ($actorId === null && isset($_SESSION['user_id'])) {
+            $actorId = (int) $_SESSION['user_id'];
+        }
+        if ($actorRole === null && $actorId !== null && isset($_SESSION['user_id']) && (int) $_SESSION['user_id'] === $actorId) {
+            $actorRole = $_SESSION['role'] ?? null;
+        }
+        if ($actorId !== null && ($actorUsername === null || $actorRole === null)) {
+            $q = $pdo->prepare('SELECT username, role FROM users WHERE id = ? LIMIT 1');
+            $q->execute([$actorId]);
+            $u = $q->fetch();
+            if ($u) {
+                $actorUsername ??= $u['username'];
+                $actorRole     ??= $u['role'];
+            }
+        }
+        $details = preg_replace('/[\x00-\x1F\x7F]+/u', ' ', $details) ?? '';
+        if (function_exists('mb_substr')) {
+            $details = mb_substr($details, 0, 500, 'UTF-8');
+            if ($actorUsername !== null) {
+                $actorUsername = mb_substr($actorUsername, 0, 120, 'UTF-8');
+            }
+        } else {
+            $details = substr($details, 0, 500);
+        }
+        $ins = $pdo->prepare(
+            'INSERT INTO audit_logs (actor_id, actor_username, actor_role, action, entity_type, entity_id, details, ip_address)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+        );
+        $ins->execute([
+            $actorId,
+            $actorUsername,
+            $actorRole,
+            substr($action, 0, 50),
+            $entityType,
+            $entityId,
+            $details,
+            substr((string) ($_SERVER['REMOTE_ADDR'] ?? ''), 0, 45) ?: null,
+        ]);
+    } catch (Throwable $e) {
+        error_log('audit_log failed: ' . $e->getMessage());
+    }
+}
+
 // Returns the scheme + host (+ optional port) for QR code links.
 // When accessed via localhost/127.0.0.1 on XAMPP, substitutes the machine's LAN IPv4 address
 // so phone cameras on the same Wi-Fi/hotspot can open the scanned link directly.

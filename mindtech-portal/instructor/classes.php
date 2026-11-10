@@ -65,6 +65,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
 
                 if ($error === '') {
+                    audit_log('class.create', 'Created class "' . $name . '" (code ' . $code . ').', 'class', (int) $pdo->lastInsertId());
                     $_SESSION['flash_success'] = 'Class "' . $name . '" created. Share class code ' . $code . ' with your students.';
                     header('Location: ' . BASE_URL . '/instructor/classes.php');
                     exit;

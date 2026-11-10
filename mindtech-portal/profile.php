@@ -50,6 +50,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 );
                 $upd->execute([$firstName, $lastName, $username, $userId]);
 
+                $changes = [];
+                if ($account['username'] !== $username) {
+                    $changes[] = 'username "' . $account['username'] . '" → "' . $username . '"';
+                }
+                if ($account['first_name'] !== $firstName || $account['last_name'] !== $lastName) {
+                    $changes[] = 'name "' . trim($account['first_name'] . ' ' . $account['last_name']) . '" → "' . trim($firstName . ' ' . $lastName) . '"';
+                }
+                if ($changes) {
+                    audit_log('profile.update', 'Updated own profile: ' . implode('; ', $changes) . '.', 'user', $userId, $userId, $username);
+                }
+
                 $_SESSION['name'] = trim($firstName . ' ' . $lastName);
                 $_SESSION['flash_success'] = 'Your profile details have been updated.';
                 header('Location: ' . BASE_URL . '/profile.php');
@@ -77,6 +88,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $newHash = password_hash($newPassword, PASSWORD_DEFAULT);
             $updPw = $pdo->prepare('UPDATE users SET password_hash = ? WHERE id = ?');
             $updPw->execute([$newHash, $userId]);
+            audit_log('profile.password_change', 'Changed own password.', 'user', $userId);
 
             session_regenerate_id(true);
             $_SESSION['flash_success'] = 'Your password has been updated.';

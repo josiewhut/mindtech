@@ -96,6 +96,23 @@ CREATE TABLE attendance (
   FOREIGN KEY (student_id) REFERENCES users(id)   ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
+-- Audit trail of security-relevant and data-changing actions (no foreign keys, so entries survive account deletion)
+CREATE TABLE audit_logs (
+  id             BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  actor_id       INT UNSIGNED NULL,
+  actor_username VARCHAR(120) NULL,
+  actor_role     VARCHAR(20) NULL,
+  action         VARCHAR(50) NOT NULL,
+  entity_type    VARCHAR(40) NULL,
+  entity_id      INT UNSIGNED NULL,
+  details        VARCHAR(500) NOT NULL DEFAULT '',
+  ip_address     VARCHAR(45) NULL,
+  created_at     TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_audit_created (created_at),
+  KEY idx_audit_actor (actor_id),
+  KEY idx_audit_action (action)
+) ENGINE=InnoDB;
+
 -- Sample accounts for testing. Password for all three: Password123!
 -- Remove these rows before real use; admins will create accounts from admin/users.php later.
 INSERT INTO users (role, first_name, last_name, username, password_hash) VALUES

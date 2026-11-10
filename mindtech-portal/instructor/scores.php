@@ -70,6 +70,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $selectedClass) {
                 );
                 $ins->execute([$classId, $category, $title, $maxScore]);
                 $newId = (int) $pdo->lastInsertId();
+                audit_log('assessment.create', 'Created ' . $category . ' "' . $title . '" (max ' . fmt_num($maxScore) . ') in class #' . $classId . '.', 'assessment', $newId);
 
                 $_SESSION['flash_success'] = 'Assessment "' . $title . '" created. You can now encode student scores below.';
                 header('Location: ' . BASE_URL . '/instructor/scores.php?class_id=' . $classId . '&assessment_id=' . $newId);
@@ -86,6 +87,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $selectedClass) {
         $delId = (int) ($_POST['assessment_id'] ?? 0);
         $del = $pdo->prepare('DELETE FROM assessments WHERE id = ? AND class_id = ?');
         $del->execute([$delId, $classId]);
+        if ($del->rowCount() > 0) {
+            audit_log('assessment.delete', 'Deleted assessment #' . $delId . ' (and its scores) from class #' . $classId . '.', 'assessment', $delId);
+        }
 
         $_SESSION['flash_success'] = 'Assessment deleted.';
         header('Location: ' . BASE_URL . '/instructor/scores.php?class_id=' . $classId);
@@ -157,6 +161,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $selectedClass) {
                     throw $e;
                 }
 
+                audit_log(
+                    'scores.save',
+                    'Saved scores for "' . $targetAssessment['title'] . '": ' . count($toUpsert) . ' recorded, ' . count($toDelete) . ' cleared.',
+                    'assessment',
+                    $assessmentId
+                );
                 $_SESSION['flash_success'] = 'Scores saved for "' . $targetAssessment['title'] . '".';
                 header('Location: ' . BASE_URL . '/instructor/scores.php?class_id=' . $classId . '&assessment_id=' . $assessmentId);
                 exit;

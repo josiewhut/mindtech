@@ -97,6 +97,12 @@ if ($scannedRaw !== '' && $error === '') {
     $nowSec   = strtotime('1970-01-01 ' . $nowTime);
 
     if (!same_wifi_network($qrSession['wifi_ip'] ?? '', $studentWifiIp)) {
+        audit_log(
+            'attendance.qr_rejected',
+            'QR time-in rejected (not on classroom Wi-Fi): scanned from ' . $studentWifiIp . ', required ' . format_wifi_scope($qrSession['wifi_ip'] ?? '') . ' for class #' . $targetClassId . ' session ' . $sessDate . '.',
+            'class',
+            $targetClassId
+        );
         $_SESSION['flash_error'] = 'QR time-in denied: You must be connected to the classroom Wi-Fi network to scan the attendance QR code.';
     } elseif ($sessDate > $today) {
         $_SESSION['flash_error'] = 'This QR code is for a future session (' . date('M j, Y', strtotime($sessDate)) . ').';
@@ -116,6 +122,7 @@ if ($scannedRaw !== '' && $error === '') {
         $ins->execute([$targetClassId, $studentId, $today, $computedStatus, $nowTime]);
 
         if ($ins->rowCount() > 0) {
+            audit_log('attendance.qr_time_in', 'QR time-in for class #' . $targetClassId . ' session ' . $today . ' at ' . $nowTime . ' marked ' . $computedStatus . ' (from ' . $studentWifiIp . ').', 'class', $targetClassId);
             $statusLabel = $computedStatus === 'late' ? 'Late (10+ mins past start time)' : 'Present';
             $_SESSION['flash_success'] = 'QR code scanned at ' . fmt_time($nowTime) . ' — marked as ' . $statusLabel . '.';
         } else {

@@ -79,6 +79,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $selectedClass) {
                        wifi_ip    = VALUES(wifi_ip)'
                 );
                 $upSession->execute([$classId, $formDate, $normStart, $normEnd, $qrToken, $wifiIp]);
+                audit_log('attendance.session_upload', 'Uploaded attendance session ' . $formDate . ' ' . $normStart . '–' . $normEnd . ' for class #' . $classId . ' (Wi-Fi ' . $wifiIp . ').', 'class', $classId);
 
                 $_SESSION['flash_success'] = 'Attendance session & QR code ready for ' . date('F j, Y', strtotime($formDate)) . ' (' . fmt_time($normStart) . ' – ' . fmt_time($normEnd) . '), locked to classroom Wi-Fi.';
                 header('Location: ' . BASE_URL . '/instructor/attendance.php?class_id=' . $classId . '&date=' . urlencode($formDate));
@@ -94,6 +95,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $selectedClass) {
             $wifiIp   = client_network_ip();
             $updQr = $pdo->prepare('UPDATE attendance_sessions SET qr_token = ?, wifi_ip = ? WHERE class_id = ? AND session_date = ?');
             $updQr->execute([$newToken, $wifiIp, $classId, $postDate]);
+            audit_log('attendance.qr_regenerate', 'Regenerated QR code for class #' . $classId . ' session ' . $postDate . ' (Wi-Fi ' . $wifiIp . ').', 'class', $classId);
 
             $_SESSION['flash_success'] = 'Generated a new QR code and synced classroom Wi-Fi for ' . date('F j, Y', strtotime($postDate)) . '.';
             header('Location: ' . BASE_URL . '/instructor/attendance.php?class_id=' . $classId . '&date=' . urlencode($postDate));
@@ -107,6 +109,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $selectedClass) {
             $wifiIp = client_network_ip();
             $updWifi = $pdo->prepare('UPDATE attendance_sessions SET wifi_ip = ? WHERE class_id = ? AND session_date = ?');
             $updWifi->execute([$wifiIp, $classId, $postDate]);
+            audit_log('attendance.wifi_sync', 'Locked class #' . $classId . ' session ' . $postDate . ' to Wi-Fi ' . $wifiIp . '.', 'class', $classId);
 
             $_SESSION['flash_success'] = 'Session QR code locked to current classroom Wi-Fi (' . format_wifi_scope($wifiIp) . ').';
             header('Location: ' . BASE_URL . '/instructor/attendance.php?class_id=' . $classId . '&date=' . urlencode($postDate));
@@ -126,6 +129,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $selectedClass) {
                 $delSess->execute([$classId, $postDate]);
 
                 $pdo->commit();
+                audit_log('attendance.session_delete', 'Deleted attendance session ' . $postDate . ' (and its records) for class #' . $classId . '.', 'class', $classId);
             } catch (Throwable $e) {
                 $pdo->rollBack();
                 throw $e;
@@ -196,6 +200,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $selectedClass) {
                             throw $e;
                         }
 
+                        $tally = array_count_values($records);
+                        audit_log(
+                            'attendance.record',
+                            'Recorded attendance for class #' . $classId . ' session ' . $postDate . ': '
+                                . (int) ($tally['present'] ?? 0) . ' present, ' . (int) ($tally['late'] ?? 0) . ' late, '
+                                . (int) ($tally['absent'] ?? 0) . ' absent, ' . (int) ($tally['excused'] ?? 0) . ' excused.',
+                            'class',
+                            $classId
+                        );
                         $_SESSION['flash_success'] = 'Attendance recorded with timestamp for ' . date('M j, Y', strtotime($postDate)) . '. Recorded students no longer need to scan the QR code.';
                         header('Location: ' . BASE_URL . '/instructor/attendance.php?class_id=' . $classId . '&date=' . urlencode($postDate));
                         exit;

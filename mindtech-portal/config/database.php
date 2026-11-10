@@ -50,7 +50,7 @@ try {
     if (AUTO_INSTALL) {
         if ($pdo->query("SHOW TABLES LIKE 'users'")->fetchColumn() === false) {
             run_schema($pdo);
-        } elseif (empty($_SESSION['schema_v7_synced'])) {
+        } elseif (empty($_SESSION['schema_v8_synced'])) {
             // 1. Rename users.email -> users.username if upgrading from an earlier schema
             if ($pdo->query("SHOW COLUMNS FROM users LIKE 'username'")->fetchColumn() === false
                 && $pdo->query("SHOW COLUMNS FROM users LIKE 'email'")->fetchColumn() !== false) {
@@ -130,8 +130,27 @@ try {
                 $pdo->exec("ALTER TABLE assessments ADD UNIQUE KEY uq_class_assessment (class_id, category, title)");
             }
 
+            // 7. Create the audit_logs table if upgrading from an earlier schema
+            $pdo->exec(
+                "CREATE TABLE IF NOT EXISTS audit_logs (
+                   id             BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                   actor_id       INT UNSIGNED NULL,
+                   actor_username VARCHAR(120) NULL,
+                   actor_role     VARCHAR(20) NULL,
+                   action         VARCHAR(50) NOT NULL,
+                   entity_type    VARCHAR(40) NULL,
+                   entity_id      INT UNSIGNED NULL,
+                   details        VARCHAR(500) NOT NULL DEFAULT '',
+                   ip_address     VARCHAR(45) NULL,
+                   created_at     TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                   KEY idx_audit_created (created_at),
+                   KEY idx_audit_actor (actor_id),
+                   KEY idx_audit_action (action)
+                 ) ENGINE=InnoDB"
+            );
+
             if (session_status() === PHP_SESSION_ACTIVE) {
-                $_SESSION['schema_v7_synced'] = true;
+                $_SESSION['schema_v8_synced'] = true;
             }
         }
     }

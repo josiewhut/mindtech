@@ -9,6 +9,7 @@ render_dashboard('Welcome, ' . $_SESSION['name'], 'Manage accounts and keep an e
     ['bi-journal-bookmark', 'All classes', 'See every class and who teaches it.', BASE_URL . '/admin/classes.php'],
     ['bi-clipboard-data', 'Records', 'Monitor scores and attendance across classes.', BASE_URL . '/admin/records.php'],
     ['bi-database-down', 'Backup', 'Back up and restore academic records.', BASE_URL . '/admin/backup.php'],
+    ['bi-shield-check', 'Audit logs', 'Review sign-ins and every change made across the portal.', BASE_URL . '/admin/audit.php'],
     ['bi-person-gear', 'Profile', 'Edit your name, username, and password.', BASE_URL . '/profile.php'],
 ]);
 

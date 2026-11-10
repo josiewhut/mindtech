@@ -46,6 +46,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                      VALUES (?, ?, ?, ?, ?, "active")'
                 );
                 $ins->execute([$role, $firstName, $lastName, $username, $hash]);
+                audit_log('user.create', 'Created ' . $role . ' account "' . $username . '".', 'user', (int) $pdo->lastInsertId());
 
                 $_SESSION['flash_success'] = ucfirst($role) . ' account created for ' . $username . '.';
                 header('Location: ' . BASE_URL . '/admin/users.php');
@@ -71,6 +72,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $newStatus = $target['status'] === 'active' ? 'inactive' : 'active';
                 $upd = $pdo->prepare('UPDATE users SET status = ? WHERE id = ?');
                 $upd->execute([$newStatus, $targetId]);
+                audit_log('user.status_change', 'Set account "' . $target['username'] . '" to ' . $newStatus . ' (was ' . $target['status'] . ').', 'user', $targetId);
 
                 $_SESSION['flash_success'] = 'Account ' . $target['username'] . ' is now ' . $newStatus . '.';
                 header('Location: ' . BASE_URL . '/admin/users.php');
@@ -91,6 +93,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($target) {
                 $upd = $pdo->prepare('UPDATE users SET password_hash = ? WHERE id = ?');
                 $upd->execute([password_hash($newPass, PASSWORD_DEFAULT), $targetId]);
+                audit_log('user.password_reset', 'Reset password for account "' . $target['username'] . '".', 'user', $targetId);
 
                 $_SESSION['flash_success'] = 'Password updated for ' . $target['username'] . '.';
                 header('Location: ' . BASE_URL . '/admin/users.php');

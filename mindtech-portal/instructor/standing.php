@@ -71,6 +71,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $selectedClass) {
                 throw $e;
             }
 
+            audit_log(
+                'weights.update',
+                'Updated grading weights for "' . $selectedClass['name'] . '": ' . implode(', ', array_map(fn($c, $w) => $c . ' ' . $w . '%', array_keys($newWeights), $newWeights)) . '.',
+                'class',
+                $classId
+            );
             $_SESSION['flash_success'] = 'Grading weights updated for "' . $selectedClass['name'] . '".';
             header('Location: ' . BASE_URL . '/instructor/standing.php?class_id=' . $classId);
             exit;

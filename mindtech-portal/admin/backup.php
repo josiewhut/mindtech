@@ -85,6 +85,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!csrf_check($_POST['csrf'] ?? null)) {
         $error = 'Your session expired. Reload the page and try again.';
     } elseif ($action === 'download_backup') {
+        audit_log('backup.download', 'Downloaded a full SQL backup of all portal tables.');
         $filename = 'mindtech_backup_' . date('Ymd_His') . '.sql';
         header('Content-Type: application/sql; charset=UTF-8');
         header('Content-Disposition: attachment; filename="' . $filename . '"');
@@ -150,7 +151,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $pdo->exec($stmt);
                     }
                     $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
-                    unset($_SESSION['schema_v6_synced'], $_SESSION['schema_v7_synced']);
+                    unset($_SESSION['schema_v6_synced'], $_SESSION['schema_v7_synced'], $_SESSION['schema_v8_synced']);
+                    audit_log('backup.restore', 'Restored database backup "' . basename((string) $file['name']) . '" (' . count($execStatements) . ' SQL statements).');
 
                     $_SESSION['flash_success'] = 'Database backup restored (' . count($execStatements) . ' SQL statements executed).';
                     header('Location: ' . BASE_URL . '/admin/backup.php');
