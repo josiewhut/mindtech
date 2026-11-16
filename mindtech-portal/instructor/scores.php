@@ -72,6 +72,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $selectedClass) {
                 $newId = (int) $pdo->lastInsertId();
                 audit_log('assessment.create', 'Created ' . $category . ' "' . $title . '" (max ' . fmt_num($maxScore) . ') in class #' . $classId . '.', 'assessment', $newId);
 
+                $enrolledStmts = $pdo->prepare('SELECT student_id FROM enrollments WHERE class_id = ?');
+                $enrolledStmts->execute([$classId]);
+                $enrolledSids = $enrolledStmts->fetchAll(PDO::FETCH_COLUMN);
+                foreach ($enrolledSids as $sid) {
+                    add_notification(
+                        (int) $sid,
+                        'New assessment: ' . $title,
+                        'A new ' . $category . ' "' . $title . '" (Max ' . fmt_num($maxScore) . ' pts) was posted in ' . $selectedClass['name'] . '.',
+                        BASE_URL . '/student/scores.php?class_id=' . $classId,
+                        'assessment'
+                    );
+                }
+
                 $_SESSION['flash_success'] = 'Assessment "' . $title . '" created. You can now encode student scores below.';
                 header('Location: ' . BASE_URL . '/instructor/scores.php?class_id=' . $classId . '&assessment_id=' . $newId);
                 exit;
@@ -167,6 +180,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $selectedClass) {
                     'assessment',
                     $assessmentId
                 );
+
+                foreach ($toUpsert as $sid => $sc) {
+                    add_notification(
+                        (int) $sid,
+                        'Score updated: ' . $targetAssessment['title'],
+                        'Your score for "' . $targetAssessment['title'] . '" in ' . $selectedClass['name'] . ' is ' . fmt_num($sc) . ' / ' . fmt_num($maxScore) . '.',
+                        BASE_URL . '/student/scores.php?class_id=' . $classId,
+                        'score'
+                    );
+                }
+
                 $_SESSION['flash_success'] = 'Scores saved for "' . $targetAssessment['title'] . '".';
                 header('Location: ' . BASE_URL . '/instructor/scores.php?class_id=' . $classId . '&assessment_id=' . $assessmentId);
                 exit;
@@ -239,16 +263,21 @@ require __DIR__ . '/../includes/header.php';
       <p>Create activities, labs, quizzes, and exams, then encode scores for enrolled students.</p>
     </div>
     <?php if (!empty($classes)): ?>
-      <form method="get" class="d-flex align-items-center gap-2">
-        <label for="class_id" class="form-label mb-0 text-nowrap">Class:</label>
-        <select id="class_id" name="class_id" class="form-select" onchange="this.form.submit()">
-          <?php foreach ($classes as $c): ?>
-            <option value="<?= (int) $c['id'] ?>" <?= (int) $c['id'] === $classId ? 'selected' : '' ?>>
-              <?= e($c['name']) ?> (<?= e($c['class_code']) ?>)
-            </option>
-          <?php endforeach; ?>
-        </select>
-      </form>
+      <div class="d-flex flex-wrap align-items-center gap-2">
+        <form method="get" class="d-flex align-items-center gap-2">
+          <label for="class_id" class="form-label mb-0 text-nowrap">Class:</label>
+          <select id="class_id" name="class_id" class="form-select" onchange="this.form.submit()">
+            <?php foreach ($classes as $c): ?>
+              <option value="<?= (int) $c['id'] ?>" <?= (int) $c['id'] === $classId ? 'selected' : '' ?>>
+                <?= e($c['name']) ?> (<?= e($c['class_code']) ?>)
+              </option>
+            <?php endforeach; ?>
+          </select>
+        </form>
+        <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#newAssessmentModal">
+          <i class="bi bi-plus-lg me-1" aria-hidden="true"></i> New assessment
+        </button>
+      </div>
     <?php endif; ?>
   </div>
 </header>
@@ -266,177 +295,170 @@ require __DIR__ . '/../includes/header.php';
     <a class="btn btn-primary" href="<?= BASE_URL ?>/instructor/classes.php">Go to My classes</a>
   </section>
 <?php else: ?>
-  <div class="row g-4">
-    <div class="col-lg-4">
-      <section class="records mb-4" aria-labelledby="new-assessment-heading">
-        <div class="records-title" id="new-assessment-heading">New assessment — <?= e($selectedClass['name']) ?></div>
-        <form method="post" class="p-3 p-md-4" novalidate>
-          <input type="hidden" name="csrf" value="<?= e(csrf_token()) ?>">
-          <input type="hidden" name="action" value="create_assessment">
-          <input type="hidden" name="class_id" value="<?= $classId ?>">
-
-          <div class="mb-3">
-            <label for="category" class="form-label">Category</label>
-            <select id="category" name="category" class="form-select" required>
-              <?php foreach ($categories as $key => $label): ?>
-                <option value="<?= e($key) ?>" <?= $category === $key ? 'selected' : '' ?>><?= e($label) ?></option>
+  <?php if (!$selectedAssessment): ?>
+    <section class="records p-4 p-md-5 text-center">
+      <p class="mb-3 text-secondary">No assessments created for <strong><?= e($selectedClass['name']) ?></strong> yet.</p>
+      <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#newAssessmentModal">
+        <i class="bi bi-plus-lg me-1" aria-hidden="true"></i> Create first assessment
+      </button>
+    </section>
+  <?php else: ?>
+    <section class="records" aria-labelledby="encode-heading">
+      <div class="records-title d-flex flex-wrap justify-content-between align-items-center gap-3">
+        <div class="d-flex flex-wrap align-items-center gap-2">
+          <span class="cat-badge"><?= e($categories[$selectedAssessment['category']] ?? $selectedAssessment['category']) ?></span>
+          <form method="get" class="d-inline-flex align-items-center gap-2 m-0">
+            <input type="hidden" name="class_id" value="<?= $classId ?>">
+            <label for="assessment_id" id="encode-heading" class="visually-hidden">Assessment</label>
+            <select id="assessment_id" name="assessment_id" class="form-select form-select-sm fw-semibold" onchange="this.form.submit()">
+              <?php foreach ($assessments as $a): ?>
+                <option value="<?= (int) $a['id'] ?>" <?= (int) $a['id'] === (int) $selectedAssessment['id'] ? 'selected' : '' ?>>
+                  <?= e($a['title']) ?> (<?= e($categories[$a['category']] ?? ucfirst($a['category'])) ?> &middot; Max <?= e(fmt_num($a['max_score'])) ?> &middot; <?= (int) $a['graded_count'] ?> scored)
+                </option>
               <?php endforeach; ?>
             </select>
-          </div>
-
-          <div class="mb-3">
-            <label for="title" class="form-label">Title</label>
-            <input id="title" name="title" type="text" class="form-control" maxlength="120"
-                   placeholder="e.g. Quiz 1 — HTML Fundamentals"
-                   value="<?= e($title) ?>" required>
-          </div>
-
-          <div class="mb-3">
-            <label for="max_score" class="form-label">Max score (total items/points)</label>
-            <input id="max_score" name="max_score" type="number" class="form-control"
-                   min="0.01" max="9999.99" step="0.01"
-                   value="<?= e($maxScoreInput) ?>" required>
-          </div>
-
-          <button type="submit" class="btn btn-primary w-100">
-            <i class="bi bi-plus-lg me-1" aria-hidden="true"></i> Add assessment
-          </button>
-        </form>
-      </section>
-
-      <section class="records" aria-labelledby="assessments-list-heading">
-        <div class="records-title" id="assessments-list-heading">
-          Assessments in this class (<?= count($assessments) ?>)
+          </form>
         </div>
-        <?php if (empty($assessments)): ?>
-          <div class="p-3 p-md-4 text-secondary small">
-            No assessments created for this class yet.
-          </div>
-        <?php else: ?>
-          <?php foreach ($assessments as $a):
-            $active = $selectedAssessment && (int) $a['id'] === (int) $selectedAssessment['id'];
-            $url = BASE_URL . '/instructor/scores.php?class_id=' . $classId . '&assessment_id=' . (int) $a['id'];
-          ?>
-            <div class="record-row record-row-link <?= $active ? 'record-row-active' : '' ?>">
-              <div class="record-text">
-                <div class="d-flex align-items-center gap-2 mb-1">
-                  <span class="cat-badge"><?= e($categories[$a['category']] ?? ucfirst($a['category'])) ?></span>
-                  <span class="text-secondary small">Max: <?= e(fmt_num($a['max_score'])) ?></span>
-                </div>
-                <h2>
-                  <a class="text-reset text-decoration-none" href="<?= e($url) ?>">
-                    <?= e($a['title']) ?>
-                  </a>
-                </h2>
-                <p class="small text-secondary mt-1">
-                  <?= (int) $a['graded_count'] ?> scored &middot; <?= e(date('M j, Y', strtotime($a['created_at']))) ?>
-                </p>
-              </div>
-              <a class="btn <?= $active ? 'btn-primary' : 'btn-outline-primary' ?> btn-sm" href="<?= e($url) ?>">
-                <?= $active ? 'Selected' : 'Select' ?>
-              </a>
-            </div>
-          <?php endforeach; ?>
-        <?php endif; ?>
-      </section>
-    </div>
+        <form method="post" onsubmit="return confirm('Delete this assessment and all its recorded scores?');">
+          <input type="hidden" name="csrf" value="<?= e(csrf_token()) ?>">
+          <input type="hidden" name="action" value="delete_assessment">
+          <input type="hidden" name="class_id" value="<?= $classId ?>">
+          <input type="hidden" name="assessment_id" value="<?= (int) $selectedAssessment['id'] ?>">
+          <button type="submit" class="btn btn-outline-danger btn-sm">Delete assessment</button>
+        </form>
+      </div>
 
-    <div class="col-lg-8">
-      <?php if (!$selectedAssessment): ?>
-        <section class="records p-4 text-secondary">
-          Create an assessment on the left to start encoding scores for <?= e($selectedClass['name']) ?>.
-        </section>
+      <?php if (empty($students)): ?>
+        <div class="p-4 text-secondary">
+          No students are enrolled in <strong><?= e($selectedClass['name']) ?></strong> yet.
+          Share class code <span class="class-code"><?= e($selectedClass['class_code']) ?></span> so students can join.
+        </div>
       <?php else: ?>
-        <section class="records" aria-labelledby="encode-heading">
-          <div class="records-title d-flex flex-wrap justify-content-between align-items-center gap-2">
-            <div>
-              <span class="cat-badge me-2"><?= e($categories[$selectedAssessment['category']] ?? $selectedAssessment['category']) ?></span>
-              <span id="encode-heading"><?= e($selectedAssessment['title']) ?></span>
-              <span class="text-secondary fw-normal ms-2">(Max score: <?= e(fmt_num($selectedAssessment['max_score'])) ?>)</span>
-            </div>
-            <form method="post" onsubmit="return confirm('Delete this assessment and all its recorded scores?');">
-              <input type="hidden" name="csrf" value="<?= e(csrf_token()) ?>">
-              <input type="hidden" name="action" value="delete_assessment">
-              <input type="hidden" name="class_id" value="<?= $classId ?>">
-              <input type="hidden" name="assessment_id" value="<?= (int) $selectedAssessment['id'] ?>">
-              <button type="submit" class="btn btn-outline-danger btn-sm">Delete</button>
-            </form>
+        <form method="post" novalidate>
+          <input type="hidden" name="csrf" value="<?= e(csrf_token()) ?>">
+          <input type="hidden" name="action" value="save_scores">
+          <input type="hidden" name="class_id" value="<?= $classId ?>">
+          <input type="hidden" name="assessment_id" value="<?= (int) $selectedAssessment['id'] ?>">
+
+          <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+              <thead class="table-light">
+                <tr>
+                  <th scope="col" class="ps-3">Student</th>
+                  <th scope="col">Username</th>
+                  <th scope="col" style="width: 175px;">Score (out of <?= e(fmt_num($selectedAssessment['max_score'])) ?>)</th>
+                  <th scope="col" class="pe-3 text-end">Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                <?php foreach ($students as $st):
+                  $sid = (int) $st['student_id'];
+                  $currentVal = $_POST['scores'][$sid] ?? ($st['score'] !== null ? fmt_num($st['score']) : '');
+                ?>
+                  <tr>
+                    <td class="ps-3 fw-semibold">
+                      <label for="score_<?= $sid ?>" class="mb-0">
+                        <?= e(trim($st['first_name'] . ' ' . $st['last_name'])) ?>
+                      </label>
+                    </td>
+                    <td class="text-secondary small"><?= e($st['username']) ?></td>
+                    <td>
+                      <div class="input-group input-group-sm">
+                        <input id="score_<?= $sid ?>"
+                               name="scores[<?= $sid ?>]"
+                               type="number"
+                               class="form-control text-end"
+                               min="0"
+                               max="<?= e(fmt_num($selectedAssessment['max_score'])) ?>"
+                               step="0.01"
+                               placeholder="—"
+                               value="<?= e((string) $currentVal) ?>">
+                        <span class="input-group-text text-secondary">/ <?= e(fmt_num($selectedAssessment['max_score'])) ?></span>
+                      </div>
+                    </td>
+                    <td class="pe-3 text-end small">
+                      <?php if ($st['score'] !== null): ?>
+                        <span class="text-success fw-semibold">Recorded</span>
+                      <?php else: ?>
+                        <span class="text-secondary">Not graded</span>
+                      <?php endif; ?>
+                    </td>
+                  </tr>
+                <?php endforeach; ?>
+              </tbody>
+            </table>
           </div>
 
-          <?php if (empty($students)): ?>
-            <div class="p-4 text-secondary">
-              No students are enrolled in <strong><?= e($selectedClass['name']) ?></strong> yet.
-              Share class code <span class="class-code"><?= e($selectedClass['class_code']) ?></span> so students can join.
-            </div>
-          <?php else: ?>
-            <form method="post" novalidate>
-              <input type="hidden" name="csrf" value="<?= e(csrf_token()) ?>">
-              <input type="hidden" name="action" value="save_scores">
-              <input type="hidden" name="class_id" value="<?= $classId ?>">
-              <input type="hidden" name="assessment_id" value="<?= (int) $selectedAssessment['id'] ?>">
-
-              <div class="table-responsive">
-                <table class="table table-hover align-middle mb-0">
-                  <thead class="table-light">
-                    <tr>
-                      <th scope="col" class="ps-3">Student</th>
-                      <th scope="col">Username</th>
-                      <th scope="col" style="width: 175px;">Score (out of <?= e(fmt_num($selectedAssessment['max_score'])) ?>)</th>
-                      <th scope="col" class="pe-3 text-end">Status</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <?php foreach ($students as $st):
-                      $sid = (int) $st['student_id'];
-                      $currentVal = $_POST['scores'][$sid] ?? ($st['score'] !== null ? fmt_num($st['score']) : '');
-                    ?>
-                      <tr>
-                        <td class="ps-3 fw-semibold">
-                          <label for="score_<?= $sid ?>" class="mb-0">
-                            <?= e(trim($st['first_name'] . ' ' . $st['last_name'])) ?>
-                          </label>
-                        </td>
-                        <td class="text-secondary small"><?= e($st['username']) ?></td>
-                        <td>
-                          <div class="input-group input-group-sm">
-                            <input id="score_<?= $sid ?>"
-                                   name="scores[<?= $sid ?>]"
-                                   type="number"
-                                   class="form-control text-end"
-                                   min="0"
-                                   max="<?= e(fmt_num($selectedAssessment['max_score'])) ?>"
-                                   step="0.01"
-                                   placeholder="—"
-                                   value="<?= e((string) $currentVal) ?>">
-                            <span class="input-group-text text-secondary">/ <?= e(fmt_num($selectedAssessment['max_score'])) ?></span>
-                          </div>
-                        </td>
-                        <td class="pe-3 text-end small">
-                          <?php if ($st['score'] !== null): ?>
-                            <span class="text-success fw-semibold">Recorded</span>
-                          <?php else: ?>
-                            <span class="text-secondary">Not graded</span>
-                          <?php endif; ?>
-                        </td>
-                      </tr>
-                    <?php endforeach; ?>
-                  </tbody>
-                </table>
-              </div>
-
-              <div class="p-3 bg-light border-top d-flex justify-content-between align-items-center">
-                <span class="text-secondary small">Leave a score blank if not yet graded.</span>
-                <button type="submit" class="btn btn-primary">
-                  <i class="bi bi-check2-circle me-1" aria-hidden="true"></i> Save scores
-                </button>
-              </div>
-            </form>
-          <?php endif; ?>
-        </section>
+          <div class="p-3 bg-light border-top d-flex justify-content-between align-items-center">
+            <span class="text-secondary small">Leave a score blank if not yet graded.</span>
+            <button type="submit" class="btn btn-primary">
+              <i class="bi bi-check2-circle me-1" aria-hidden="true"></i> Save scores
+            </button>
+          </div>
+        </form>
       <?php endif; ?>
+    </section>
+  <?php endif; ?>
+
+  <!-- New Assessment Modal -->
+  <div class="modal fade" id="newAssessmentModal" tabindex="-1" aria-labelledby="new-assessment-heading" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h2 class="modal-title fs-5" id="new-assessment-heading">New assessment — <?= e($selectedClass['name']) ?></h2>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <form method="post" novalidate>
+          <div class="modal-body">
+            <?php if ($error !== '' && ($_POST['action'] ?? '') === 'create_assessment'): ?>
+              <div class="alert alert-danger py-2 small" role="alert"><?= e($error) ?></div>
+            <?php endif; ?>
+            <input type="hidden" name="csrf" value="<?= e(csrf_token()) ?>">
+            <input type="hidden" name="action" value="create_assessment">
+            <input type="hidden" name="class_id" value="<?= $classId ?>">
+
+            <div class="mb-3">
+              <label for="category" class="form-label">Category</label>
+              <select id="category" name="category" class="form-select" required>
+                <?php foreach ($categories as $key => $label): ?>
+                  <option value="<?= e($key) ?>" <?= $category === $key ? 'selected' : '' ?>><?= e($label) ?></option>
+                <?php endforeach; ?>
+              </select>
+            </div>
+
+            <div class="mb-3">
+              <label for="title" class="form-label">Title</label>
+              <input id="title" name="title" type="text" class="form-control" maxlength="120"
+                     placeholder="e.g. Quiz 1 — HTML Fundamentals"
+                     value="<?= e($title) ?>" required>
+            </div>
+
+            <div class="mb-0">
+              <label for="max_score" class="form-label">Max score (total items/points)</label>
+              <input id="max_score" name="max_score" type="number" class="form-control"
+                     min="1" max="9999.99" step="0.01"
+                     value="<?= e($maxScoreInput) ?>" required>
+            </div>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+            <button type="submit" class="btn btn-primary">
+              <i class="bi bi-plus-lg me-1" aria-hidden="true"></i> Add assessment
+            </button>
+          </div>
+        </form>
+      </div>
     </div>
   </div>
+
+  <?php if ($error !== '' && ($_POST['action'] ?? '') === 'create_assessment'): ?>
+    <script>
+      document.addEventListener('DOMContentLoaded', () => {
+        const el = document.getElementById('newAssessmentModal');
+        if (el && typeof bootstrap !== 'undefined') new bootstrap.Modal(el).show();
+      });
+    </script>
+  <?php endif; ?>
 <?php endif; ?>
 
 <?php require __DIR__ . '/../includes/footer.php'; ?>
-

@@ -17,7 +17,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif (!preg_match('/^[A-Z0-9]{8}$/', $code)) {
         $error = 'Class codes are 8 letters and numbers (for example, AB3K9M2P).';
     } else {
-        $stmt = $pdo->prepare('SELECT id, name FROM classes WHERE class_code = ? LIMIT 1');
+        $stmt = $pdo->prepare('SELECT id, name, instructor_id FROM classes WHERE class_code = ? LIMIT 1');
         $stmt->execute([$code]);
         $class = $stmt->fetch();
 
@@ -32,6 +32,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $error = 'You have already joined "' . $class['name'] . '".';
             } else {
                 audit_log('class.join', 'Joined class "' . $class['name'] . '".', 'class', (int) $class['id']);
+                add_notification($studentId, 'Enrolled in ' . $class['name'], 'You have successfully joined "' . $class['name'] . '".', BASE_URL . '/student/classes.php', 'class');
+                $instId = (int) ($class['instructor_id'] ?? 0);
+                if ($instId > 0) {
+                    add_notification($instId, 'New student enrolled', $_SESSION['name'] . ' joined your class "' . $class['name'] . '".', BASE_URL . '/instructor/classes.php?class_id=' . (int) $class['id'], 'class');
+                }
                 $_SESSION['flash_success'] = 'You have joined "' . $class['name'] . '".';
                 header('Location: ' . BASE_URL . '/student/classes.php');
                 exit;
@@ -142,4 +147,3 @@ require __DIR__ . '/../includes/header.php';
 </div>
 
 <?php require __DIR__ . '/../includes/footer.php'; ?>
-

@@ -50,7 +50,7 @@ try {
     if (AUTO_INSTALL) {
         if ($pdo->query("SHOW TABLES LIKE 'users'")->fetchColumn() === false) {
             run_schema($pdo);
-        } elseif (empty($_SESSION['schema_v8_synced'])) {
+        } elseif (empty($_SESSION['schema_v9_synced'])) {
             // 1. Rename users.email -> users.username if upgrading from an earlier schema
             if ($pdo->query("SHOW COLUMNS FROM users LIKE 'username'")->fetchColumn() === false
                 && $pdo->query("SHOW COLUMNS FROM users LIKE 'email'")->fetchColumn() !== false) {
@@ -149,8 +149,25 @@ try {
                  ) ENGINE=InnoDB"
             );
 
+            // 8. Create the notifications table if upgrading from an earlier schema
+            $pdo->exec(
+                "CREATE TABLE IF NOT EXISTS notifications (
+                   id         BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                   user_id    INT UNSIGNED NOT NULL,
+                   type       VARCHAR(50) NOT NULL DEFAULT 'system',
+                   title      VARCHAR(150) NOT NULL,
+                   message    VARCHAR(500) NOT NULL,
+                   link       VARCHAR(255) NULL DEFAULT NULL,
+                   is_read    TINYINT(1) NOT NULL DEFAULT 0,
+                   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                   KEY idx_user_read (user_id, is_read),
+                   KEY idx_user_created (user_id, created_at),
+                   FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+                 ) ENGINE=InnoDB"
+            );
+
             if (session_status() === PHP_SESSION_ACTIVE) {
-                $_SESSION['schema_v8_synced'] = true;
+                $_SESSION['schema_v9_synced'] = true;
             }
         }
     }

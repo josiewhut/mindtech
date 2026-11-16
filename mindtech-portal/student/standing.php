@@ -160,4 +160,3 @@ require __DIR__ . '/../includes/header.php';
 <?php endif; ?>
 
 <?php require __DIR__ . '/../includes/footer.php'; ?>
-

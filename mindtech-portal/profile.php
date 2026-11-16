@@ -89,6 +89,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $updPw = $pdo->prepare('UPDATE users SET password_hash = ? WHERE id = ?');
             $updPw->execute([$newHash, $userId]);
             audit_log('profile.password_change', 'Changed own password.', 'user', $userId);
+            add_notification($userId, 'Password updated', 'Your account password was successfully changed.', BASE_URL . '/profile.php', 'security');
 
             session_regenerate_id(true);
             $_SESSION['flash_success'] = 'Your password has been updated.';
@@ -128,77 +129,91 @@ require __DIR__ . '/includes/header.php';
   <div class="alert alert-danger" role="alert"><?= e($error) ?></div>
 <?php endif; ?>
 
-<div class="row g-4">
-  <div class="col-lg-6">
-    <section class="records h-100" aria-labelledby="details-heading">
-      <div class="records-title" id="details-heading">Account details</div>
-      <form method="post" class="p-3 p-md-4" novalidate>
-        <input type="hidden" name="csrf" value="<?= e(csrf_token()) ?>">
-        <input type="hidden" name="action" value="update_details">
+<?php $pwActive = ($_POST['action'] ?? '') === 'update_password'; ?>
+<div class="mx-auto" style="max-width: 680px;">
+  <section class="records" aria-label="Profile settings">
+    <div class="records-title pb-0 border-bottom-0">
+      <ul class="nav nav-tabs card-header-tabs" role="tablist">
+        <li class="nav-item" role="presentation">
+          <button class="nav-link <?= !$pwActive ? 'active' : '' ?>" id="tab-details" data-bs-toggle="tab" data-bs-target="#pane-details" type="button" role="tab" aria-selected="<?= !$pwActive ? 'true' : 'false' ?>">
+            <i class="bi bi-person me-1" aria-hidden="true"></i> Account details
+          </button>
+        </li>
+        <li class="nav-item" role="presentation">
+          <button class="nav-link <?= $pwActive ? 'active' : '' ?>" id="tab-password" data-bs-toggle="tab" data-bs-target="#pane-password" type="button" role="tab" aria-selected="<?= $pwActive ? 'true' : 'false' ?>">
+            <i class="bi bi-shield-lock me-1" aria-hidden="true"></i> Security &amp; password
+          </button>
+        </li>
+      </ul>
+    </div>
 
-        <div class="row g-3 mb-3">
-          <div class="col-sm-6">
-            <label for="first_name" class="form-label">First name</label>
-            <input id="first_name" name="first_name" type="text" class="form-control"
-                   maxlength="60" value="<?= e($firstName) ?>" autocomplete="given-name" required>
+    <div class="tab-content border-top">
+      <div class="tab-pane fade <?= !$pwActive ? 'show active' : '' ?>" id="pane-details" role="tabpanel" aria-labelledby="tab-details">
+        <form method="post" class="p-3 p-md-4" novalidate>
+          <input type="hidden" name="csrf" value="<?= e(csrf_token()) ?>">
+          <input type="hidden" name="action" value="update_details">
+
+          <div class="row g-3 mb-3">
+            <div class="col-sm-6">
+              <label for="first_name" class="form-label">First name</label>
+              <input id="first_name" name="first_name" type="text" class="form-control"
+                     maxlength="60" value="<?= e($firstName) ?>" autocomplete="given-name" required>
+            </div>
+            <div class="col-sm-6">
+              <label for="last_name" class="form-label">Last name</label>
+              <input id="last_name" name="last_name" type="text" class="form-control"
+                     maxlength="60" value="<?= e($lastName) ?>" autocomplete="family-name">
+            </div>
           </div>
-          <div class="col-sm-6">
-            <label for="last_name" class="form-label">Last name</label>
-            <input id="last_name" name="last_name" type="text" class="form-control"
-                   maxlength="60" value="<?= e($lastName) ?>" autocomplete="family-name">
+
+          <div class="mb-4">
+            <label for="username" class="form-label">Username</label>
+            <input id="username" name="username" type="text" class="form-control"
+                   maxlength="60" value="<?= e($username) ?>" autocomplete="username" required>
+            <div class="form-text">3–60 characters (letters, numbers, dots, underscores, or hyphens).</div>
           </div>
-        </div>
 
-        <div class="mb-4">
-          <label for="username" class="form-label">Username</label>
-          <input id="username" name="username" type="text" class="form-control"
-                 maxlength="60" value="<?= e($username) ?>" autocomplete="username" required>
-          <div class="form-text">3–60 characters (letters, numbers, dots, underscores, or hyphens).</div>
-        </div>
+          <button type="submit" class="btn btn-primary">
+            <i class="bi bi-check2-circle me-1" aria-hidden="true"></i> Save account details
+          </button>
+        </form>
+      </div>
 
-        <button type="submit" class="btn btn-primary">
-          <i class="bi bi-check2-circle me-1" aria-hidden="true"></i> Save account details
-        </button>
-      </form>
-    </section>
-  </div>
+      <div class="tab-pane fade <?= $pwActive ? 'show active' : '' ?>" id="pane-password" role="tabpanel" aria-labelledby="tab-password">
+        <form method="post" class="p-3 p-md-4" novalidate>
+          <input type="hidden" name="csrf" value="<?= e(csrf_token()) ?>">
+          <input type="hidden" name="action" value="update_password">
 
-  <div class="col-lg-6">
-    <section class="records h-100" aria-labelledby="password-heading">
-      <div class="records-title" id="password-heading">Change password</div>
-      <form method="post" class="p-3 p-md-4" novalidate>
-        <input type="hidden" name="csrf" value="<?= e(csrf_token()) ?>">
-        <input type="hidden" name="action" value="update_password">
+          <div class="mb-3">
+            <label for="current_password" class="form-label">Current password</label>
+            <input id="current_password" name="current_password" type="password" class="form-control"
+                   autocomplete="current-password" required>
+          </div>
 
-        <div class="mb-3">
-          <label for="current_password" class="form-label">Current password</label>
-          <input id="current_password" name="current_password" type="password" class="form-control"
-                 autocomplete="current-password" required>
-        </div>
+          <div class="mb-3">
+            <label for="new_password" class="form-label">New password</label>
+            <div class="input-group">
+              <input id="new_password" name="new_password" type="password" class="form-control"
+                     minlength="8" maxlength="128" placeholder="At least 8 characters"
+                     autocomplete="new-password" required>
+              <button class="btn btn-outline-secondary fs-6" type="button" id="toggleNewPw" aria-pressed="false">Show</button>
+            </div>
+          </div>
 
-        <div class="mb-3">
-          <label for="new_password" class="form-label">New password</label>
-          <div class="input-group">
-            <input id="new_password" name="new_password" type="password" class="form-control"
-                   minlength="8" maxlength="128" placeholder="At least 8 characters"
+          <div class="mb-4">
+            <label for="confirm_password" class="form-label">Confirm new password</label>
+            <input id="confirm_password" name="confirm_password" type="password" class="form-control"
+                   minlength="8" maxlength="128" placeholder="Re-enter new password"
                    autocomplete="new-password" required>
-            <button class="btn btn-outline-secondary fs-6" type="button" id="toggleNewPw" aria-pressed="false">Show</button>
           </div>
-        </div>
 
-        <div class="mb-4">
-          <label for="confirm_password" class="form-label">Confirm new password</label>
-          <input id="confirm_password" name="confirm_password" type="password" class="form-control"
-                 minlength="8" maxlength="128" placeholder="Re-enter new password"
-                 autocomplete="new-password" required>
-        </div>
-
-        <button type="submit" class="btn btn-primary">
-          <i class="bi bi-shield-lock me-1" aria-hidden="true"></i> Update password
-        </button>
-      </form>
-    </section>
-  </div>
+          <button type="submit" class="btn btn-primary">
+            <i class="bi bi-shield-lock me-1" aria-hidden="true"></i> Update password
+          </button>
+        </form>
+      </div>
+    </div>
+  </section>
 </div>
 
 <script>
@@ -214,4 +229,3 @@ require __DIR__ . '/includes/header.php';
 </script>
 
 <?php require __DIR__ . '/includes/footer.php'; ?>
-

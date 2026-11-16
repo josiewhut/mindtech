@@ -113,6 +113,21 @@ CREATE TABLE audit_logs (
   KEY idx_audit_action (action)
 ) ENGINE=InnoDB;
 
+-- In-portal user notifications
+CREATE TABLE notifications (
+  id         BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  user_id    INT UNSIGNED NOT NULL,
+  type       VARCHAR(50) NOT NULL DEFAULT 'system',
+  title      VARCHAR(150) NOT NULL,
+  message    VARCHAR(500) NOT NULL,
+  link       VARCHAR(255) NULL DEFAULT NULL,
+  is_read    TINYINT(1) NOT NULL DEFAULT 0,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_user_read (user_id, is_read),
+  KEY idx_user_created (user_id, created_at),
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
 -- Sample accounts for testing. Password for all three: Password123!
 -- Remove these rows before real use; admins will create accounts from admin/users.php later.
 INSERT INTO users (role, first_name, last_name, username, password_hash) VALUES

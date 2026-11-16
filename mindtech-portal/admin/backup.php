@@ -6,6 +6,7 @@ require_once __DIR__ . '/../config/database.php';
 // Ordered so parent tables come before child tables
 $portalTables = [
     'users',
+    'notifications',
     'classes',
     'enrollments',
     'assessments',
@@ -151,7 +152,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $pdo->exec($stmt);
                     }
                     $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
-                    unset($_SESSION['schema_v6_synced'], $_SESSION['schema_v7_synced'], $_SESSION['schema_v8_synced']);
+                    unset($_SESSION['schema_v6_synced'], $_SESSION['schema_v7_synced'], $_SESSION['schema_v8_synced'], $_SESSION['schema_v9_synced']);
                     audit_log('backup.restore', 'Restored database backup "' . basename((string) $file['name']) . '" (' . count($execStatements) . ' SQL statements).');
 
                     $_SESSION['flash_success'] = 'Database backup restored (' . count($execStatements) . ' SQL statements executed).';
@@ -259,4 +260,3 @@ require __DIR__ . '/../includes/header.php';
 </div>
 
 <?php require __DIR__ . '/../includes/footer.php'; ?>
-

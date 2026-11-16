@@ -116,14 +116,24 @@ if ($scannedRaw !== '' && $error === '') {
         $computedStatus = compute_time_in_status($qrSession['start_time'], $nowTime);
 
         $ins = $pdo->prepare(
-            'INSERT IGNORE INTO attendance (class_id, student_id, session_date, status, time_in)
-             VALUES (?, ?, ?, ?, ?)'
+            'INSERT INTO attendance (class_id, student_id, session_date, status, time_in)
+             VALUES (?, ?, ?, ?, ?)
+             ON DUPLICATE KEY UPDATE
+               status  = IF(time_in IS NULL, VALUES(status), status),
+               time_in = COALESCE(time_in, VALUES(time_in))'
         );
         $ins->execute([$targetClassId, $studentId, $today, $computedStatus, $nowTime]);
 
         if ($ins->rowCount() > 0) {
             audit_log('attendance.qr_time_in', 'QR time-in for class #' . $targetClassId . ' session ' . $today . ' at ' . $nowTime . ' marked ' . $computedStatus . ' (from ' . $studentWifiIp . ').', 'class', $targetClassId);
             $statusLabel = $computedStatus === 'late' ? 'Late (10+ mins past start time)' : 'Present';
+            add_notification(
+                $studentId,
+                'Attendance time-in: ' . ($enrolledMap[$targetClassId]['name'] ?? 'Class'),
+                'Your attendance was recorded as ' . $statusLabel . ' at ' . fmt_time($nowTime) . '.',
+                BASE_URL . '/student/attendance.php?class_id=' . $targetClassId,
+                'attendance'
+            );
             $_SESSION['flash_success'] = 'QR code scanned at ' . fmt_time($nowTime) . ' — marked as ' . $statusLabel . '.';
         } else {
             $_SESSION['flash_success'] = 'Your attendance for this session is already recorded.';
@@ -361,30 +371,22 @@ require __DIR__ . '/../includes/header.php';
     </div>
   </section>
 
-  <div class="row g-3 mb-4">
-    <div class="col-6 col-md-3">
-      <div class="records p-3 text-center">
-        <div class="fs-4 fw-bold text-success"><?= $counts['present'] ?></div>
-        <div class="small text-secondary">Present</div>
-      </div>
+  <div class="stat-strip" aria-label="Attendance summary">
+    <div class="stat-cell">
+      <div class="stat-val text-success"><?= $counts['present'] ?></div>
+      <div class="stat-lbl">Present</div>
     </div>
-    <div class="col-6 col-md-3">
-      <div class="records p-3 text-center">
-        <div class="fs-4 fw-bold text-warning-emphasis"><?= $counts['late'] ?></div>
-        <div class="small text-secondary">Late</div>
-      </div>
+    <div class="stat-cell">
+      <div class="stat-val text-warning-emphasis"><?= $counts['late'] ?></div>
+      <div class="stat-lbl">Late</div>
     </div>
-    <div class="col-6 col-md-3">
-      <div class="records p-3 text-center">
-        <div class="fs-4 fw-bold text-danger"><?= $counts['absent'] ?></div>
-        <div class="small text-secondary">Absent</div>
-      </div>
+    <div class="stat-cell">
+      <div class="stat-val text-danger"><?= $counts['absent'] ?></div>
+      <div class="stat-lbl">Absent</div>
     </div>
-    <div class="col-6 col-md-3">
-      <div class="records p-3 text-center">
-        <div class="fs-4 fw-bold text-secondary"><?= $counts['excused'] ?></div>
-        <div class="small text-secondary">Excused</div>
-      </div>
+    <div class="stat-cell">
+      <div class="stat-val text-secondary"><?= $counts['excused'] ?></div>
+      <div class="stat-lbl">Excused</div>
     </div>
   </div>
 

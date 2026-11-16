@@ -238,4 +238,3 @@ function compute_class_standing(PDO $pdo, int $classId, ?int $onlyStudentId = nu
         'students'          => $studentRows,
     ];
 }
-

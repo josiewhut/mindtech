@@ -200,6 +200,142 @@ function audit_log(
     }
 }
 
+// Adds an in-portal notification for a user.
+function add_notification(int $userId, string $title, string $message, ?string $link = null, string $type = 'info'): bool {
+    global $pdo;
+    if (!($pdo instanceof PDO) || $userId <= 0) {
+        return false;
+    }
+    try {
+        $title   = clean_text($title);
+        $message = clean_text($message);
+        if (function_exists('mb_substr')) {
+            $title   = mb_substr($title, 0, 150, 'UTF-8');
+            $message = mb_substr($message, 0, 500, 'UTF-8');
+        } else {
+            $title   = substr($title, 0, 150);
+            $message = substr($message, 0, 500);
+        }
+        $stmt = $pdo->prepare(
+            'INSERT INTO notifications (user_id, type, title, message, link, is_read)
+             VALUES (?, ?, ?, ?, ?, 0)'
+        );
+        return $stmt->execute([$userId, substr($type, 0, 50), $title, $message, $link]);
+    } catch (Throwable $e) {
+        error_log('add_notification failed: ' . $e->getMessage());
+        return false;
+    }
+}
+
+// Returns the count of unread notifications for a user.
+function unread_notification_count(int $userId): int {
+    global $pdo;
+    if (!($pdo instanceof PDO) || $userId <= 0) {
+        return 0;
+    }
+    try {
+        $stmt = $pdo->prepare('SELECT COUNT(*) FROM notifications WHERE user_id = ? AND is_read = 0');
+        $stmt->execute([$userId]);
+        return (int) $stmt->fetchColumn();
+    } catch (Throwable $e) {
+        return 0;
+    }
+}
+
+// Returns the recent notifications for a user.
+function recent_notifications(int $userId, int $limit = 6): array {
+    global $pdo;
+    if (!($pdo instanceof PDO) || $userId <= 0) {
+        return [];
+    }
+    try {
+        $stmt = $pdo->prepare(
+            'SELECT id, type, title, message, link, is_read, created_at
+             FROM notifications
+             WHERE user_id = ?
+             ORDER BY id DESC
+             LIMIT ?'
+        );
+        $stmt->bindValue(1, $userId, PDO::PARAM_INT);
+        $stmt->bindValue(2, $limit, PDO::PARAM_INT);
+        $stmt->execute();
+        $notifs = $stmt->fetchAll();
+
+        // If the user has 0 notifications, seed a welcome notification based on their role
+        if (empty($notifs) && empty($_SESSION['notif_seeded_' . $userId])) {
+            $_SESSION['notif_seeded_' . $userId] = true;
+            $role = $_SESSION['role'] ?? 'student';
+            if ($role === 'student') {
+                add_notification($userId, 'Welcome to MindTech Portal!', 'Join a class using the 8-character code from your instructor to start tracking your attendance and scores.', BASE_URL . '/student/classes.php', 'system');
+            } elseif ($role === 'instructor') {
+                add_notification($userId, 'Welcome, Instructor!', 'Create your classes, upload attendance sessions, and record student assessment scores.', BASE_URL . '/instructor/classes.php', 'system');
+            } else {
+                add_notification($userId, 'Welcome, Administrator!', 'Manage accounts, review system audit logs, and monitor class records across the portal.', BASE_URL . '/admin/audit.php', 'system');
+            }
+            $stmt->execute();
+            $notifs = $stmt->fetchAll();
+        }
+
+        return $notifs;
+    } catch (Throwable $e) {
+        return [];
+    }
+}
+
+// Returns a human-friendly relative time string (e.g., 'Just now', '5m ago', '2h ago', 'Yesterday', 'Nov 14').
+function time_ago(?string $datetime): string {
+    if (!$datetime) return '';
+    $ts = strtotime($datetime);
+    if ($ts === false) return $datetime;
+    $diff = time() - $ts;
+    if ($diff < 60) {
+        return 'Just now';
+    }
+    if ($diff < 3600) {
+        $m = (int) floor($diff / 60);
+        return $m . 'm ago';
+    }
+    if ($diff < 86400) {
+        $h = (int) floor($diff / 3600);
+        return $h . 'h ago';
+    }
+    if ($diff < 172800) {
+        return 'Yesterday ' . date('g:i A', $ts);
+    }
+    if (date('Y') === date('Y', $ts)) {
+        return date('M j, g:i A', $ts);
+    }
+    return date('M j, Y', $ts);
+}
+
+// Returns an icon name for notification types.
+function notif_icon(string $type): string {
+    return match ($type) {
+        'score'      => 'bi-award',
+        'assessment' => 'bi-file-earmark-text',
+        'attendance' => 'bi-calendar-check',
+        'class'      => 'bi-journal-bookmark',
+        'security'   => 'bi-shield-lock',
+        'system'     => 'bi-info-circle',
+        'success'    => 'bi-check-circle',
+        'warning'    => 'bi-exclamation-triangle',
+        default      => 'bi-bell',
+    };
+}
+
+// Returns a bootstrap color variant for notification types.
+function notif_color(string $type): string {
+    return match ($type) {
+        'score', 'success'    => 'success',
+        'attendance'          => 'primary',
+        'assessment'          => 'info',
+        'class'               => 'primary',
+        'security', 'warning' => 'warning',
+        'danger'              => 'danger',
+        default               => 'secondary',
+    };
+}
+
 // Returns the scheme + host (+ optional port) for QR code links.
 // When accessed via localhost/127.0.0.1 on XAMPP, substitutes the machine's LAN IPv4 address
 // so phone cameras on the same Wi-Fi/hotspot can open the scanned link directly.
@@ -225,9 +361,14 @@ function qr_origin(): string {
 }
 
 // Returns the client's network IP address (resolving loopback on local XAMPP to the machine's Wi-Fi/LAN IPv4).
+// Only trusts reverse-proxy headers (X-Forwarded-For / CF-Connecting-IP) when APP_TRUST_PROXY=true,
+// preventing clients from spoofing X-Forwarded-For to bypass the classroom Wi-Fi check.
 function client_network_ip(): string {
     $candidates = [];
-    foreach (['HTTP_CF_CONNECTING_IP', 'HTTP_X_FORWARDED_FOR', 'HTTP_X_REAL_IP', 'REMOTE_ADDR'] as $key) {
+    $headers = (getenv('APP_TRUST_PROXY') === 'true')
+        ? ['HTTP_CF_CONNECTING_IP', 'HTTP_X_FORWARDED_FOR', 'HTTP_X_REAL_IP', 'REMOTE_ADDR']
+        : ['REMOTE_ADDR'];
+    foreach ($headers as $key) {
         if (!empty($_SERVER[$key])) {
             foreach (explode(',', (string) $_SERVER[$key]) as $part) {
                 $ip = trim($part);

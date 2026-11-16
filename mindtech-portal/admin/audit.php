@@ -158,71 +158,20 @@ require __DIR__ . '/../includes/header.php';
   <div class="alert alert-danger" role="alert"><?= e($error) ?></div>
 <?php endif; ?>
 
-<div class="row g-3 mb-4">
-  <div class="col-6 col-md-4">
-    <div class="records p-3 text-center">
-      <div class="fs-4 fw-bold"><?= number_format($total) ?></div>
-      <div class="small text-secondary"><?= $where ? 'Matching entries' : 'Total entries' ?></div>
-    </div>
+<div class="stat-strip" aria-label="Audit summary">
+  <div class="stat-cell">
+    <div class="stat-val"><?= number_format($total) ?></div>
+    <div class="stat-lbl"><?= $where ? 'Matching entries' : 'Total entries' ?></div>
   </div>
-  <div class="col-6 col-md-4">
-    <div class="records p-3 text-center">
-      <div class="fs-4 fw-bold"><?= number_format($todayCount) ?></div>
-      <div class="small text-secondary">Entries today</div>
-    </div>
+  <div class="stat-cell">
+    <div class="stat-val"><?= number_format($todayCount) ?></div>
+    <div class="stat-lbl">Entries today</div>
   </div>
-  <div class="col-12 col-md-4">
-    <div class="records p-3 text-center">
-      <div class="fs-4 fw-bold text-danger"><?= number_format($failed24h) ?></div>
-      <div class="small text-secondary">Failed sign-ins &amp; rejected scans (24 h)</div>
-    </div>
+  <div class="stat-cell">
+    <div class="stat-val text-danger"><?= number_format($failed24h) ?></div>
+    <div class="stat-lbl">Failed sign-ins &amp; rejected scans (24h)</div>
   </div>
 </div>
-
-<section class="records mb-4" aria-labelledby="filter-heading">
-  <div class="records-title" id="filter-heading">Filter</div>
-  <form method="get" class="p-3 p-md-4 row g-3 align-items-end">
-    <div class="col-md-4">
-      <label for="q" class="form-label">Search</label>
-      <input id="q" name="q" type="search" class="form-control" maxlength="80"
-             placeholder="Username, details, action, or IP" value="<?= e($q) ?>">
-    </div>
-    <div class="col-md-4">
-      <label for="category" class="form-label">Activity</label>
-      <select id="category" name="category" class="form-select">
-        <option value="">All activity</option>
-        <?php foreach ($categories as $key => $label): ?>
-          <option value="<?= e($key) ?>" <?= $category === $key ? 'selected' : '' ?>><?= e($label) ?></option>
-        <?php endforeach; ?>
-      </select>
-    </div>
-    <div class="col-md-4">
-      <label for="role" class="form-label">Actor role</label>
-      <select id="role" name="role" class="form-select">
-        <option value="">All roles</option>
-        <?php foreach ($roleOptions as $key => $label): ?>
-          <option value="<?= e($key) ?>" <?= $roleFilter === $key ? 'selected' : '' ?>><?= e($label) ?></option>
-        <?php endforeach; ?>
-      </select>
-    </div>
-    <div class="col-md-4">
-      <label for="from" class="form-label">From date</label>
-      <input id="from" name="from" type="date" class="form-control" min="2000-01-01" max="2100-12-31" value="<?= e($from) ?>">
-    </div>
-    <div class="col-md-4">
-      <label for="to" class="form-label">To date</label>
-      <input id="to" name="to" type="date" class="form-control" min="2000-01-01" max="2100-12-31" value="<?= e($to) ?>">
-    </div>
-    <div class="col-md-4 d-flex gap-2">
-      <button type="submit" class="btn btn-primary flex-grow-1">
-        <i class="bi bi-funnel me-1" aria-hidden="true"></i> Apply
-      </button>
-      <?php if ($where): ?>
-        <a class="btn btn-outline-secondary" href="<?= BASE_URL ?>/admin/audit.php">Clear</a>
-      <?php endif; ?>
-    </div>
-  </form>
-</section>
 
 <section class="records" aria-labelledby="log-heading">
   <div class="records-title d-flex flex-wrap justify-content-between align-items-center gap-2">
@@ -231,6 +180,58 @@ require __DIR__ . '/../includes/header.php';
       Page <?= $page ?> of <?= $totalPages ?> &middot; newest first
     </span>
   </div>
+
+  <?php $hasExtraFilters = ($category !== '' || $roleFilter !== '' || $from !== '' || $to !== ''); ?>
+  <form method="get" class="panel-toolbar" aria-label="Filter audit logs">
+    <div class="d-flex flex-wrap gap-2 align-items-center">
+      <div class="flex-grow-1" style="min-width: 220px;">
+        <label for="q" class="visually-hidden">Search</label>
+        <input id="q" name="q" type="search" class="form-control form-control-sm" maxlength="80"
+               placeholder="Search username, details, action, or IP…" value="<?= e($q) ?>">
+      </div>
+      <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-toggle="collapse" data-bs-target="#auditFiltersCollapse"
+              aria-expanded="<?= $hasExtraFilters ? 'true' : 'false' ?>" aria-controls="auditFiltersCollapse">
+        <i class="bi bi-sliders me-1" aria-hidden="true"></i> Filters<?= $hasExtraFilters ? ' (active)' : '' ?>
+      </button>
+      <button type="submit" class="btn btn-primary btn-sm">
+        <i class="bi bi-search me-1" aria-hidden="true"></i> Search
+      </button>
+      <?php if ($where): ?>
+        <a class="btn btn-outline-secondary btn-sm" href="<?= BASE_URL ?>/admin/audit.php">Clear</a>
+      <?php endif; ?>
+    </div>
+
+    <div class="collapse <?= $hasExtraFilters ? 'show' : '' ?>" id="auditFiltersCollapse">
+      <div class="row g-2 pt-3 mt-2 border-top">
+        <div class="col-6 col-md-3">
+          <label for="category" class="form-label small mb-1">Activity</label>
+          <select id="category" name="category" class="form-select form-select-sm">
+            <option value="">All activity</option>
+            <?php foreach ($categories as $key => $label): ?>
+              <option value="<?= e($key) ?>" <?= $category === $key ? 'selected' : '' ?>><?= e($label) ?></option>
+            <?php endforeach; ?>
+          </select>
+        </div>
+        <div class="col-6 col-md-3">
+          <label for="role" class="form-label small mb-1">Role</label>
+          <select id="role" name="role" class="form-select form-select-sm">
+            <option value="">All roles</option>
+            <?php foreach ($roleOptions as $key => $label): ?>
+              <option value="<?= e($key) ?>" <?= $roleFilter === $key ? 'selected' : '' ?>><?= e($label) ?></option>
+            <?php endforeach; ?>
+          </select>
+        </div>
+        <div class="col-6 col-md-3">
+          <label for="from" class="form-label small mb-1">From date</label>
+          <input id="from" name="from" type="date" class="form-control form-control-sm" min="2000-01-01" max="2100-12-31" value="<?= e($from) ?>">
+        </div>
+        <div class="col-6 col-md-3">
+          <label for="to" class="form-label small mb-1">To date</label>
+          <input id="to" name="to" type="date" class="form-control form-control-sm" min="2000-01-01" max="2100-12-31" value="<?= e($to) ?>">
+        </div>
+      </div>
+    </div>
+  </form>
 
   <?php if (empty($logs)): ?>
     <div class="p-4 text-secondary">No audit entries match your filters.</div>
@@ -293,4 +294,3 @@ require __DIR__ . '/../includes/header.php';
 </section>
 
 <?php require __DIR__ . '/../includes/footer.php'; ?>
-

@@ -46,7 +46,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                      VALUES (?, ?, ?, ?, ?, "active")'
                 );
                 $ins->execute([$role, $firstName, $lastName, $username, $hash]);
-                audit_log('user.create', 'Created ' . $role . ' account "' . $username . '".', 'user', (int) $pdo->lastInsertId());
+                $newUserId = (int) $pdo->lastInsertId();
+                audit_log('user.create', 'Created ' . $role . ' account "' . $username . '".', 'user', $newUserId);
+                add_notification($newUserId, 'Account created', 'Welcome to MindTech Synergy. Your ' . $role . ' account is now active.', BASE_URL . '/profile.php', 'system');
 
                 $_SESSION['flash_success'] = ucfirst($role) . ' account created for ' . $username . '.';
                 header('Location: ' . BASE_URL . '/admin/users.php');
@@ -94,6 +96,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $upd = $pdo->prepare('UPDATE users SET password_hash = ? WHERE id = ?');
                 $upd->execute([password_hash($newPass, PASSWORD_DEFAULT), $targetId]);
                 audit_log('user.password_reset', 'Reset password for account "' . $target['username'] . '".', 'user', $targetId);
+                add_notification($targetId, 'Password reset', 'Your account password was updated by an administrator.', BASE_URL . '/profile.php', 'security');
 
                 $_SESSION['flash_success'] = 'Password updated for ' . $target['username'] . '.';
                 header('Location: ' . BASE_URL . '/admin/users.php');
@@ -149,8 +152,15 @@ require __DIR__ . '/../includes/header.php';
   <a class="back-link" href="<?= BASE_URL ?>/admin/dashboard.php">
     <i class="bi bi-arrow-left" aria-hidden="true"></i> Back to dashboard
   </a>
-  <h1>Accounts</h1>
-  <p>Register instructor, student, and administrator accounts, reset passwords, or deactivate access.</p>
+  <div class="d-flex flex-wrap justify-content-between align-items-end gap-3">
+    <div>
+      <h1>Accounts</h1>
+      <p>Register instructor, student, and administrator accounts, reset passwords, or deactivate access.</p>
+    </div>
+    <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#createUserModal">
+      <i class="bi bi-person-plus me-1" aria-hidden="true"></i> Create account
+    </button>
+  </div>
 </header>
 
 <?php if ($success): ?>
@@ -160,148 +170,166 @@ require __DIR__ . '/../includes/header.php';
   <div class="alert alert-danger" role="alert"><?= e($error) ?></div>
 <?php endif; ?>
 
-<div class="row g-4">
-  <div class="col-lg-4">
-    <section class="records" aria-labelledby="new-account-heading">
-      <div class="records-title" id="new-account-heading">Create an account</div>
-      <form method="post" class="p-3 p-md-4" novalidate>
-        <input type="hidden" name="csrf" value="<?= e(csrf_token()) ?>">
-        <input type="hidden" name="action" value="create_user">
+<?php if ($resetUser): ?>
+  <section class="records mb-4" aria-labelledby="reset-pw-heading">
+    <div class="records-title d-flex justify-content-between align-items-center">
+      <span id="reset-pw-heading">Reset password — <?= e($resetUser['username']) ?></span>
+      <a class="btn btn-outline-secondary btn-sm" href="<?= BASE_URL ?>/admin/users.php?role=<?= e($roleFilter) ?>">Cancel</a>
+    </div>
+    <form method="post" class="p-3 p-md-4 row g-3 align-items-end" novalidate>
+      <input type="hidden" name="csrf" value="<?= e(csrf_token()) ?>">
+      <input type="hidden" name="action" value="reset_password">
+      <input type="hidden" name="user_id" value="<?= (int) $resetUser['id'] ?>">
+      <div class="col-sm-8">
+        <label for="new_password" class="form-label">New password for <?= e(trim($resetUser['first_name'] . ' ' . $resetUser['last_name'])) ?></label>
+        <input id="new_password" name="new_password" type="password" class="form-control"
+               minlength="8" placeholder="At least 8 characters" autocomplete="new-password" required>
+      </div>
+      <div class="col-sm-4">
+        <button type="submit" class="btn btn-primary w-100">Save password</button>
+      </div>
+    </form>
+  </section>
+<?php endif; ?>
 
-        <div class="mb-3">
-          <label for="role" class="form-label">Role</label>
-          <select id="role" name="role" class="form-select" required>
-            <?php foreach ($roles as $rKey => $rLabel): ?>
-              <option value="<?= e($rKey) ?>" <?= $role === $rKey ? 'selected' : '' ?>><?= e($rLabel) ?></option>
-            <?php endforeach; ?>
-          </select>
-        </div>
-
-        <div class="row g-2 mb-3">
-          <div class="col-6">
-            <label for="first_name" class="form-label">First name</label>
-            <input id="first_name" name="first_name" type="text" class="form-control" maxlength="60"
-                   value="<?= e($firstName) ?>" required>
-          </div>
-          <div class="col-6">
-            <label for="last_name" class="form-label">Last name</label>
-            <input id="last_name" name="last_name" type="text" class="form-control" maxlength="60"
-                   value="<?= e($lastName) ?>" required>
-          </div>
-        </div>
-
-        <div class="mb-3">
-          <label for="username" class="form-label">Username</label>
-          <input id="username" name="username" type="text" class="form-control" maxlength="60"
-                 placeholder="e.g. jdelacruz" value="<?= e($username) ?>" required>
-        </div>
-
-        <div class="mb-3">
-          <label for="password" class="form-label">Initial password</label>
-          <input id="password" name="password" type="password" class="form-control"
-                 minlength="8" placeholder="At least 8 characters" autocomplete="new-password" required>
-        </div>
-
-        <button type="submit" class="btn btn-primary w-100">
-          <i class="bi bi-person-plus me-1" aria-hidden="true"></i> Create account
-        </button>
-      </form>
-    </section>
+<section class="records" aria-labelledby="accounts-list-heading">
+  <div class="records-title d-flex flex-wrap justify-content-between align-items-center gap-2">
+    <span id="accounts-list-heading">Registered accounts (<?= count($users) ?>)</span>
+    <div class="btn-group btn-group-sm" role="group" aria-label="Filter by role">
+      <a class="btn <?= $roleFilter === 'all' ? 'btn-primary' : 'btn-outline-secondary' ?>"
+         href="<?= BASE_URL ?>/admin/users.php?role=all">All</a>
+      <?php foreach ($roles as $rKey => $rLabel): ?>
+        <a class="btn <?= $roleFilter === $rKey ? 'btn-primary' : 'btn-outline-secondary' ?>"
+           href="<?= BASE_URL ?>/admin/users.php?role=<?= e($rKey) ?>"><?= e($rLabel) ?>s</a>
+      <?php endforeach; ?>
+    </div>
   </div>
 
-  <div class="col-lg-8">
-    <?php if ($resetUser): ?>
-      <section class="records mb-4" aria-labelledby="reset-pw-heading">
-        <div class="records-title d-flex justify-content-between align-items-center">
-          <span id="reset-pw-heading">Reset password — <?= e($resetUser['username']) ?></span>
-          <a class="btn btn-outline-secondary btn-sm" href="<?= BASE_URL ?>/admin/users.php?role=<?= e($roleFilter) ?>">Cancel</a>
-        </div>
-        <form method="post" class="p-3 p-md-4 row g-3 align-items-end" novalidate>
+  <?php if (empty($users)): ?>
+    <div class="p-4 text-secondary">No accounts match this filter.</div>
+  <?php else: ?>
+    <div class="table-responsive">
+      <table class="table table-hover align-middle mb-0">
+        <thead class="table-light">
+          <tr>
+            <th scope="col" class="ps-3">Name &amp; username</th>
+            <th scope="col">Role</th>
+            <th scope="col">Status</th>
+            <th scope="col" class="pe-3 text-end">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          <?php foreach ($users as $u):
+            $uid = (int) $u['id'];
+            $isActive = $u['status'] === 'active';
+          ?>
+            <tr>
+              <td class="ps-3">
+                <div class="fw-semibold"><?= e(trim($u['first_name'] . ' ' . $u['last_name'])) ?></div>
+                <div class="text-secondary small"><?= e($u['username']) ?></div>
+              </td>
+              <td><span class="role-tag"><?= e($u['role']) ?></span></td>
+              <td>
+                <?php if ($isActive): ?>
+                  <span class="badge text-bg-success">Active</span>
+                <?php else: ?>
+                  <span class="badge text-bg-secondary">Inactive</span>
+                <?php endif; ?>
+              </td>
+              <td class="pe-3 text-end">
+                <div class="d-inline-flex gap-1">
+                  <a class="btn btn-outline-secondary btn-sm"
+                     href="<?= BASE_URL ?>/admin/users.php?role=<?= e($roleFilter) ?>&reset=<?= $uid ?>">
+                    Password
+                  </a>
+                  <?php if ($uid !== $adminId): ?>
+                    <form method="post" class="d-inline">
+                      <input type="hidden" name="csrf" value="<?= e(csrf_token()) ?>">
+                      <input type="hidden" name="action" value="toggle_status">
+                      <input type="hidden" name="user_id" value="<?= $uid ?>">
+                      <button type="submit" class="btn <?= $isActive ? 'btn-outline-danger' : 'btn-outline-success' ?> btn-sm">
+                        <?= $isActive ? 'Deactivate' : 'Activate' ?>
+                      </button>
+                    </form>
+                  <?php endif; ?>
+                </div>
+              </td>
+            </tr>
+          <?php endforeach; ?>
+        </tbody>
+      </table>
+    </div>
+  <?php endif; ?>
+</section>
+
+<!-- Create Account Modal -->
+<div class="modal fade" id="createUserModal" tabindex="-1" aria-labelledby="new-account-heading" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="new-account-heading">Create an account</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <form method="post" novalidate>
+        <div class="modal-body">
+          <?php if ($error !== '' && ($_POST['action'] ?? '') === 'create_user'): ?>
+            <div class="alert alert-danger py-2 small" role="alert"><?= e($error) ?></div>
+          <?php endif; ?>
           <input type="hidden" name="csrf" value="<?= e(csrf_token()) ?>">
-          <input type="hidden" name="action" value="reset_password">
-          <input type="hidden" name="user_id" value="<?= (int) $resetUser['id'] ?>">
-          <div class="col-sm-8">
-            <label for="new_password" class="form-label">New password for <?= e(trim($resetUser['first_name'] . ' ' . $resetUser['last_name'])) ?></label>
-            <input id="new_password" name="new_password" type="password" class="form-control"
+          <input type="hidden" name="action" value="create_user">
+
+          <div class="mb-3">
+            <label for="role" class="form-label">Role</label>
+            <select id="role" name="role" class="form-select" required>
+              <?php foreach ($roles as $rKey => $rLabel): ?>
+                <option value="<?= e($rKey) ?>" <?= $role === $rKey ? 'selected' : '' ?>><?= e($rLabel) ?></option>
+              <?php endforeach; ?>
+            </select>
+          </div>
+
+          <div class="row g-2 mb-3">
+            <div class="col-6">
+              <label for="first_name" class="form-label">First name</label>
+              <input id="first_name" name="first_name" type="text" class="form-control" maxlength="60"
+                     value="<?= e($firstName) ?>" required>
+            </div>
+            <div class="col-6">
+              <label for="last_name" class="form-label">Last name</label>
+              <input id="last_name" name="last_name" type="text" class="form-control" maxlength="60"
+                     value="<?= e($lastName) ?>" required>
+            </div>
+          </div>
+
+          <div class="mb-3">
+            <label for="username" class="form-label">Username</label>
+            <input id="username" name="username" type="text" class="form-control" maxlength="60"
+                   placeholder="e.g. jdelacruz" value="<?= e($username) ?>" required>
+          </div>
+
+          <div class="mb-0">
+            <label for="password" class="form-label">Initial password</label>
+            <input id="password" name="password" type="password" class="form-control"
                    minlength="8" placeholder="At least 8 characters" autocomplete="new-password" required>
           </div>
-          <div class="col-sm-4">
-            <button type="submit" class="btn btn-primary w-100">Save password</button>
-          </div>
-        </form>
-      </section>
-    <?php endif; ?>
-
-    <section class="records" aria-labelledby="accounts-list-heading">
-      <div class="records-title d-flex flex-wrap justify-content-between align-items-center gap-2">
-        <span id="accounts-list-heading">Registered accounts (<?= count($users) ?>)</span>
-        <div class="btn-group btn-group-sm" role="group" aria-label="Filter by role">
-          <a class="btn <?= $roleFilter === 'all' ? 'btn-primary' : 'btn-outline-secondary' ?>"
-             href="<?= BASE_URL ?>/admin/users.php?role=all">All</a>
-          <?php foreach ($roles as $rKey => $rLabel): ?>
-            <a class="btn <?= $roleFilter === $rKey ? 'btn-primary' : 'btn-outline-secondary' ?>"
-               href="<?= BASE_URL ?>/admin/users.php?role=<?= e($rKey) ?>"><?= e($rLabel) ?>s</a>
-          <?php endforeach; ?>
         </div>
-      </div>
-
-      <?php if (empty($users)): ?>
-        <div class="p-4 text-secondary">No accounts match this filter.</div>
-      <?php else: ?>
-        <div class="table-responsive">
-          <table class="table table-hover align-middle mb-0">
-            <thead class="table-light">
-              <tr>
-                <th scope="col" class="ps-3">Name &amp; username</th>
-                <th scope="col">Role</th>
-                <th scope="col">Status</th>
-                <th scope="col" class="pe-3 text-end">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              <?php foreach ($users as $u):
-                $uid = (int) $u['id'];
-                $isActive = $u['status'] === 'active';
-              ?>
-                <tr>
-                  <td class="ps-3">
-                    <div class="fw-semibold"><?= e(trim($u['first_name'] . ' ' . $u['last_name'])) ?></div>
-                    <div class="text-secondary small"><?= e($u['username']) ?></div>
-                  </td>
-                  <td><span class="role-tag"><?= e($u['role']) ?></span></td>
-                  <td>
-                    <?php if ($isActive): ?>
-                      <span class="badge text-bg-success">Active</span>
-                    <?php else: ?>
-                      <span class="badge text-bg-secondary">Inactive</span>
-                    <?php endif; ?>
-                  </td>
-                  <td class="pe-3 text-end">
-                    <div class="d-inline-flex gap-1">
-                      <a class="btn btn-outline-secondary btn-sm"
-                         href="<?= BASE_URL ?>/admin/users.php?role=<?= e($roleFilter) ?>&reset=<?= $uid ?>">
-                        Password
-                      </a>
-                      <?php if ($uid !== $adminId): ?>
-                        <form method="post" class="d-inline">
-                          <input type="hidden" name="csrf" value="<?= e(csrf_token()) ?>">
-                          <input type="hidden" name="action" value="toggle_status">
-                          <input type="hidden" name="user_id" value="<?= $uid ?>">
-                          <button type="submit" class="btn <?= $isActive ? 'btn-outline-danger' : 'btn-outline-success' ?> btn-sm">
-                            <?= $isActive ? 'Deactivate' : 'Activate' ?>
-                          </button>
-                        </form>
-                      <?php endif; ?>
-                    </div>
-                  </td>
-                </tr>
-              <?php endforeach; ?>
-            </tbody>
-          </table>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+          <button type="submit" class="btn btn-primary">
+            <i class="bi bi-person-plus me-1" aria-hidden="true"></i> Create account
+          </button>
         </div>
-      <?php endif; ?>
-    </section>
+      </form>
+    </div>
   </div>
 </div>
+
+<?php if ($error !== '' && ($_POST['action'] ?? '') === 'create_user'): ?>
+  <script>
+    document.addEventListener('DOMContentLoaded', () => {
+      const el = document.getElementById('createUserModal');
+      if (el && typeof bootstrap !== 'undefined') new bootstrap.Modal(el).show();
+    });
+  </script>
+<?php endif; ?>
 
 <?php require __DIR__ . '/../includes/footer.php'; ?>
