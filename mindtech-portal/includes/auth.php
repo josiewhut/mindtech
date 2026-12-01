@@ -1,15 +1,21 @@
 <?php
 require_once __DIR__ . '/../config/config.php';
 
+$isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+        || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https');
+
 if (!headers_sent()) {
     header('X-Frame-Options: SAMEORIGIN');
     header('X-Content-Type-Options: nosniff');
     header('Referrer-Policy: strict-origin-when-cross-origin');
+    header('Permissions-Policy: camera=(self), microphone=(), geolocation=()');
+    header("Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://fonts.googleapis.com; font-src 'self' https://cdn.jsdelivr.net https://fonts.gstatic.com data:; img-src 'self' data: blob:; media-src 'self' blob:; object-src 'self' blob:; frame-src 'self' blob:; frame-ancestors 'self'; base-uri 'self'; form-action 'self'");
+    if ($isHttps) {
+        header('Strict-Transport-Security: max-age=31536000; includeSubDomains');
+    }
 }
 
 if (session_status() === PHP_SESSION_NONE) {
-    $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
-            || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https');
     session_set_cookie_params([
         'lifetime' => 0,
         'path'     => BASE_URL !== '' ? BASE_URL : '/',
@@ -79,6 +85,23 @@ function valid_iso_date(string $d): bool {
 // Validates a 24-hour time string (HH:MM or HH:MM:SS).
 function valid_time_hm(string $t): bool {
     return (bool) preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/', $t);
+}
+
+// Standard self-service password recovery security questions.
+function security_questions(): array {
+    return [
+        "What is your mother's maiden name?",
+        "What was the name of your elementary school?",
+        "What is the name of your first pet?",
+        "What city were you born in?",
+        "What is your favorite subject or course?",
+    ];
+}
+
+// Normalizes a security answer for case-insensitive, whitespace-trimmed hashing & verification.
+function normalize_security_answer(string $ans): string {
+    $clean = clean_text($ans);
+    return function_exists('mb_strtolower') ? mb_strtolower($clean, 'UTF-8') : strtolower($clean);
 }
 
 function is_logged_in(): bool {
@@ -193,7 +216,7 @@ function audit_log(
             $entityType,
             $entityId,
             $details,
-            substr((string) ($_SERVER['REMOTE_ADDR'] ?? ''), 0, 45) ?: null,
+            substr(client_network_ip(), 0, 45) ?: null,
         ]);
     } catch (Throwable $e) {
         error_log('audit_log failed: ' . $e->getMessage());

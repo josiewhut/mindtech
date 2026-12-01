@@ -6,7 +6,7 @@ require_once __DIR__ . '/config/database.php';
 $userId = (int) $_SESSION['user_id'];
 
 $uStmt = $pdo->prepare(
-    'SELECT id, role, first_name, last_name, username, password_hash, status, created_at
+    'SELECT id, role, first_name, last_name, username, password_hash, security_question, security_answer_hash, status, created_at
      FROM users
      WHERE id = ?
      LIMIT 1'
@@ -20,10 +20,13 @@ if (!$account) {
     exit;
 }
 
-$error     = '';
-$firstName = $account['first_name'];
-$lastName  = $account['last_name'];
-$username  = $account['username'];
+$error            = '';
+$firstName        = $account['first_name'];
+$lastName         = $account['last_name'];
+$username         = $account['username'];
+$secQuestions     = security_questions();
+$selectedQuestion = $account['security_question'] ?? '';
+$hasRecovery      = !empty($account['security_question']) && !empty($account['security_answer_hash']);
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $action = $_POST['action'] ?? '';
@@ -96,6 +99,31 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             header('Location: ' . BASE_URL . '/profile.php');
             exit;
         }
+    } elseif ($action === 'update_recovery') {
+        $selectedQuestion = trim((string) ($_POST['security_question'] ?? ''));
+        $rawAnswer        = (string) ($_POST['security_answer'] ?? '');
+        $normAnswer       = normalize_security_answer($rawAnswer);
+        $currentPassword  = $_POST['recovery_password'] ?? '';
+
+        if ($currentPassword === '' || !password_verify($currentPassword, $account['password_hash'])) {
+            $error = 'Enter your current password to update your recovery question.';
+        } elseif (!in_array($selectedQuestion, $secQuestions, true)) {
+            $error = 'Select a valid security question from the list.';
+        } elseif (str_len($normAnswer) < 2 || str_len($normAnswer) > 120) {
+            $error = 'Your security answer must be between 2 and 120 characters.';
+        } else {
+            $ansHash = password_hash($normAnswer, PASSWORD_DEFAULT);
+            $updRec = $pdo->prepare(
+                'UPDATE users SET security_question = ?, security_answer_hash = ? WHERE id = ?'
+            );
+            $updRec->execute([$selectedQuestion, $ansHash, $userId]);
+            audit_log('profile.recovery_update', 'Updated self-service password recovery question.', 'user', $userId);
+            add_notification($userId, 'Recovery question updated', 'Your self-service password recovery question was updated.', BASE_URL . '/profile.php', 'security');
+
+            $_SESSION['flash_success'] = 'Your password recovery question has been saved. You can now use "Forgot password?" on the login page anytime.';
+            header('Location: ' . BASE_URL . '/profile.php?tab=security');
+            exit;
+        }
     }
 }
 
@@ -129,7 +157,7 @@ require __DIR__ . '/includes/header.php';
   <div class="alert alert-danger" role="alert"><?= e($error) ?></div>
 <?php endif; ?>
 
-<?php $pwActive = ($_POST['action'] ?? '') === 'update_password'; ?>
+<?php $pwActive = in_array($_POST['action'] ?? '', ['update_password', 'update_recovery'], true) || (($_GET['tab'] ?? '') === 'security'); ?>
 <div class="mx-auto" style="max-width: 680px;">
   <section class="records" aria-label="Profile settings">
     <div class="records-title pb-0 border-bottom-0">
@@ -209,6 +237,53 @@ require __DIR__ . '/includes/header.php';
 
           <button type="submit" class="btn btn-primary">
             <i class="bi bi-shield-lock me-1" aria-hidden="true"></i> Update password
+          </button>
+        </form>
+
+        <hr class="my-0">
+
+        <form method="post" class="p-3 p-md-4" novalidate>
+          <input type="hidden" name="csrf" value="<?= e(csrf_token()) ?>">
+          <input type="hidden" name="action" value="update_recovery">
+
+          <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+            <div>
+              <h2 class="h6 fw-bold mb-0">Password recovery question</h2>
+              <p class="text-secondary small mb-0">Allows you to reset your own password from the login page if you forget it.</p>
+            </div>
+            <?php if ($hasRecovery): ?>
+              <span class="badge text-bg-success"><i class="bi bi-check-circle me-1" aria-hidden="true"></i>Configured</span>
+            <?php else: ?>
+              <span class="badge text-bg-warning"><i class="bi bi-exclamation-circle me-1" aria-hidden="true"></i>Not set</span>
+            <?php endif; ?>
+          </div>
+
+          <div class="mb-3">
+            <label for="security_question" class="form-label">Security question</label>
+            <select id="security_question" name="security_question" class="form-select" required>
+              <option value="">— Choose a question —</option>
+              <?php foreach ($secQuestions as $qOpt): ?>
+                <option value="<?= e($qOpt) ?>" <?= $selectedQuestion === $qOpt ? 'selected' : '' ?>><?= e($qOpt) ?></option>
+              <?php endforeach; ?>
+            </select>
+          </div>
+
+          <div class="mb-3">
+            <label for="security_answer" class="form-label">Security answer</label>
+            <input id="security_answer" name="security_answer" type="text" class="form-control"
+                   maxlength="120" placeholder="<?= $hasRecovery ? 'Enter new answer to update' : 'Enter your answer (case-insensitive)' ?>"
+                   autocomplete="off" required>
+            <div class="form-text">Answers are stored securely hashed and checked case-insensitively.</div>
+          </div>
+
+          <div class="mb-4">
+            <label for="recovery_password" class="form-label">Current password</label>
+            <input id="recovery_password" name="recovery_password" type="password" class="form-control"
+                   autocomplete="current-password" required>
+          </div>
+
+          <button type="submit" class="btn btn-outline-primary">
+            <i class="bi bi-key me-1" aria-hidden="true"></i> <?= $hasRecovery ? 'Update recovery question' : 'Save recovery question' ?>
           </button>
         </form>
       </div>

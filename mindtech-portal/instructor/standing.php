@@ -152,6 +152,27 @@ require __DIR__ . '/../includes/header.php';
         Share class code <span class="class-code"><?= e($selectedClass['class_code']) ?></span> so students can join.
       </div>
     <?php else: ?>
+      <div class="table-search-toolbar d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <div class="d-flex flex-wrap align-items-center gap-2">
+          <div class="input-group input-group-sm" style="max-width: 260px;">
+            <span class="input-group-text bg-white text-secondary border-end-0"><i class="bi bi-search"></i></span>
+            <input type="search" class="form-control border-start-0 ps-0 table-search-input" placeholder="Search student name or username..." aria-label="Search students">
+          </div>
+          <div class="d-flex align-items-center gap-1">
+            <label for="sortStanding" class="small text-secondary mb-0 text-nowrap"><i class="bi bi-sort-down me-1" aria-hidden="true"></i>Sort:</label>
+            <select id="sortStanding" class="form-select form-select-sm table-sort-select" style="width: auto;">
+              <option value="name-asc">Name (A–Z)</option>
+              <option value="name-desc">Name (Z–A)</option>
+              <option value="grade-desc">Grade (High to Low)</option>
+              <option value="grade-asc">Grade (Low to High)</option>
+              <option value="att-desc">Attendance (High to Low)</option>
+              <option value="att-asc">Attendance (Low to High)</option>
+            </select>
+          </div>
+        </div>
+        <span class="small text-secondary table-search-count" data-label="students">Showing <?= count($students) ?> students</span>
+      </div>
+
       <div class="table-responsive">
         <table class="table table-hover align-middle mb-0">
           <thead class="table-light">
@@ -172,7 +193,9 @@ require __DIR__ . '/../includes/header.php';
           </thead>
           <tbody>
             <?php foreach ($students as $st): ?>
-              <tr>
+              <tr data-name="<?= e($st['name']) ?>"
+                  data-grade="<?= $st['overall'] !== null ? (float) $st['overall'] : -1 ?>"
+                  data-att="<?= $st['att_rate'] !== null ? (float) $st['att_rate'] : -1 ?>">
                 <td class="ps-3">
                   <div class="fw-semibold"><?= e($st['name']) ?></div>
                   <div class="text-secondary small"><?= e($st['username']) ?></div>

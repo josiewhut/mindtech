@@ -212,6 +212,27 @@ require __DIR__ . '/../includes/header.php';
       <?php if (empty($stRows)): ?>
         <div class="p-4 text-secondary">No students are enrolled in this class yet.</div>
       <?php else: ?>
+        <div class="table-search-toolbar d-flex flex-wrap justify-content-between align-items-center gap-2">
+          <div class="d-flex flex-wrap align-items-center gap-2">
+            <div class="input-group input-group-sm" style="max-width: 260px;">
+              <span class="input-group-text bg-white text-secondary border-end-0"><i class="bi bi-search"></i></span>
+              <input type="search" class="form-control border-start-0 ps-0 table-search-input" placeholder="Search student name or username..." aria-label="Search students">
+            </div>
+            <div class="d-flex align-items-center gap-1">
+              <label for="sortAdminStanding" class="small text-secondary mb-0 text-nowrap"><i class="bi bi-sort-down me-1" aria-hidden="true"></i>Sort:</label>
+              <select id="sortAdminStanding" class="form-select form-select-sm table-sort-select" style="width: auto;">
+                <option value="name-asc">Name (A–Z)</option>
+                <option value="name-desc">Name (Z–A)</option>
+                <option value="grade-desc">Grade (High to Low)</option>
+                <option value="grade-asc">Grade (Low to High)</option>
+                <option value="att-desc">Attendance (High to Low)</option>
+                <option value="att-asc">Attendance (Low to High)</option>
+              </select>
+            </div>
+          </div>
+          <span class="small text-secondary table-search-count" data-label="students">Showing <?= count($stRows) ?> students</span>
+        </div>
+
         <div class="table-responsive">
           <table class="table table-hover align-middle mb-0">
             <thead class="table-light">
@@ -232,7 +253,9 @@ require __DIR__ . '/../includes/header.php';
             </thead>
             <tbody>
               <?php foreach ($stRows as $st): ?>
-                <tr>
+                <tr data-name="<?= e($st['name']) ?>"
+                    data-grade="<?= $st['overall'] !== null ? (float) $st['overall'] : -1 ?>"
+                    data-att="<?= $st['att_rate'] !== null ? (float) $st['att_rate'] : -1 ?>">
                   <td class="ps-3">
                     <div class="fw-semibold"><?= e($st['name']) ?></div>
                     <div class="text-secondary small"><?= e($st['username']) ?></div>
@@ -329,6 +352,25 @@ require __DIR__ . '/../includes/header.php';
             <?php if (empty($students)): ?>
               <div class="p-4 text-secondary">No students are enrolled in this class yet.</div>
             <?php else: ?>
+              <div class="table-search-toolbar d-flex flex-wrap justify-content-between align-items-center gap-2">
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                  <div class="input-group input-group-sm" style="max-width: 260px;">
+                    <span class="input-group-text bg-white text-secondary border-end-0"><i class="bi bi-search"></i></span>
+                    <input type="search" class="form-control border-start-0 ps-0 table-search-input" placeholder="Search student name or username..." aria-label="Search students">
+                  </div>
+                  <div class="d-flex align-items-center gap-1">
+                    <label for="sortAdminScores" class="small text-secondary mb-0 text-nowrap"><i class="bi bi-sort-down me-1" aria-hidden="true"></i>Sort:</label>
+                    <select id="sortAdminScores" class="form-select form-select-sm table-sort-select" style="width: auto;">
+                      <option value="name-asc">Name (A–Z)</option>
+                      <option value="name-desc">Name (Z–A)</option>
+                      <option value="score-desc">Score (High to Low)</option>
+                      <option value="score-asc">Score (Low to High)</option>
+                    </select>
+                  </div>
+                </div>
+                <span class="small text-secondary table-search-count" data-label="students">Showing <?= count($students) ?> students</span>
+              </div>
+
               <div class="table-responsive">
                 <table class="table table-hover align-middle mb-0">
                   <thead class="table-light">
@@ -345,7 +387,8 @@ require __DIR__ . '/../includes/header.php';
                       $max = (float) $selectedAssessment['max_score'];
                       $pct = ($hasScore && $max > 0) ? round(((float) $st['score'] / $max) * 100, 1) : null;
                     ?>
-                      <tr>
+                      <tr data-name="<?= e(trim($st['first_name'] . ' ' . $st['last_name'])) ?>"
+                          data-score="<?= $st['score'] !== null ? (float) $st['score'] : -1 ?>">
                         <td class="ps-3 fw-semibold"><?= e(trim($st['first_name'] . ' ' . $st['last_name'])) ?></td>
                         <td class="text-secondary small"><?= e($st['username']) ?></td>
                         <td class="text-end">
@@ -430,6 +473,26 @@ require __DIR__ . '/../includes/header.php';
             <?php if (empty($attStudents)): ?>
               <div class="p-4 text-secondary">No students are enrolled in this class yet.</div>
             <?php else: ?>
+              <div class="table-search-toolbar d-flex flex-wrap justify-content-between align-items-center gap-2">
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                  <div class="input-group input-group-sm" style="max-width: 260px;">
+                    <span class="input-group-text bg-white text-secondary border-end-0"><i class="bi bi-search"></i></span>
+                    <input type="search" class="form-control border-start-0 ps-0 table-search-input" placeholder="Search student name or username..." aria-label="Search students">
+                  </div>
+                  <div class="d-flex align-items-center gap-1">
+                    <label for="sortAdminAtt" class="small text-secondary mb-0 text-nowrap"><i class="bi bi-sort-down me-1" aria-hidden="true"></i>Sort:</label>
+                    <select id="sortAdminAtt" class="form-select form-select-sm table-sort-select" style="width: auto;">
+                      <option value="name-asc">Name (A–Z)</option>
+                      <option value="name-desc">Name (Z–A)</option>
+                      <option value="status-asc">Status (Present first)</option>
+                      <option value="time-desc">Time-in (Latest first)</option>
+                      <option value="time-asc">Time-in (Earliest first)</option>
+                    </select>
+                  </div>
+                </div>
+                <span class="small text-secondary table-search-count" data-label="students">Showing <?= count($attStudents) ?> students</span>
+              </div>
+
               <div class="table-responsive">
                 <table class="table table-hover align-middle mb-0">
                   <thead class="table-light">
@@ -445,7 +508,9 @@ require __DIR__ . '/../includes/header.php';
                       $statusKey = $st['status'] ?? '';
                       [$label, $badgeClass] = $attStatuses[$statusKey] ?? ['Not marked', 'text-bg-light text-secondary'];
                     ?>
-                      <tr>
+                      <tr data-name="<?= e(trim($st['first_name'] . ' ' . $st['last_name'])) ?>"
+                          data-status="<?= e($statusKey) ?>"
+                          data-time="<?= !empty($st['time_in']) ? strtotime('1970-01-01 ' . $st['time_in']) : 0 ?>">
                         <td class="ps-3 fw-semibold"><?= e(trim($st['first_name'] . ' ' . $st['last_name'])) ?></td>
                         <td class="text-secondary small"><?= e($st['username']) ?></td>
                         <td class="text-secondary small"><?= e(fmt_time($st['time_in'] ?? null)) ?></td>

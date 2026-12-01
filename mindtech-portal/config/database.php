@@ -1,23 +1,40 @@
 <?php
 require_once __DIR__ . '/config.php';
 
-// Reads environment variables on online hosts; falls back to XAMPP defaults locally.
-$dbHost = getenv('DB_HOST') ?: 'localhost';
-$dbPort = getenv('DB_PORT') ?: '3306';
-$dbName = getenv('DB_NAME') ?: 'mindtech_portal';
-$dbUser = getenv('DB_USER') ?: 'root';
-$dbPass = getenv('DB_PASS') !== false ? getenv('DB_PASS') : '';
+// Detect whether running locally on XAMPP or online (e.g. InfinityFree)
+$isLocalhost = in_array($_SERVER['SERVER_NAME'] ?? ($_SERVER['HTTP_HOST'] ?? ''), ['localhost', '127.0.0.1'], true);
+
+if ($isLocalhost) {
+    // Local XAMPP MySQL defaults
+    $dbHost = getenv('DB_HOST') ?: 'localhost';
+    $dbPort = getenv('DB_PORT') ?: '3306';
+    $dbName = getenv('DB_NAME') ?: 'mindtech_portal';
+    $dbUser = getenv('DB_USER') ?: 'root';
+    $dbPass = getenv('DB_PASS') !== false ? getenv('DB_PASS') : '';
+} else {
+    // InfinityFree Production MySQL credentials
+    $dbHost = getenv('DB_HOST') ?: 'sql107.infinityfree.com';
+    $dbPort = getenv('DB_PORT') ?: '3306';
+    $dbName = getenv('DB_NAME') ?: 'if0_43483331_portal';
+    $dbUser = getenv('DB_USER') ?: 'if0_43483331';
+    $dbPass = getenv('DB_PASS') !== false ? getenv('DB_PASS') : 'mindtechportal';
+}
 
 $dbOptions = [
     PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
     PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
     PDO::ATTR_EMULATE_PREPARES   => false,
+    PDO::MYSQL_ATTR_INIT_COMMAND => 'SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci',
 ];
 
 function db_fail(Throwable $e): never {
-    error_log($e->getMessage());
+    global $dbHost;
+    error_log('[DB Error] ' . $e->getMessage() . ' in ' . $e->getFile() . ':' . $e->getLine());
     http_response_code(500);
-    exit('Database error. Check config/database.php and that MySQL is running.');
+    if (defined('APP_DEBUG') && APP_DEBUG) {
+        exit('Database error: ' . htmlspecialchars($e->getMessage()));
+    }
+    exit('Database error connecting to ' . htmlspecialchars($dbHost ?? 'database') . ': ' . htmlspecialchars($e->getMessage()));
 }
 
 // Runs database/schema.sql statement by statement (skips CREATE DATABASE / USE,
@@ -37,10 +54,10 @@ try {
         $pdo = new PDO($dsn, $dbUser, $dbPass, $dbOptions);
     } catch (PDOException $e) {
         $code = (int) ($e->errorInfo[1] ?? $e->getCode());
-        if ($code !== 1049 || !AUTO_INSTALL || !preg_match('/^[A-Za-z0-9_]+$/', $dbName)) {
+        if ($code !== 1049 || !AUTO_INSTALL || !preg_match('/^[A-Za-z0-9_]+$/', $dbName) || !$isLocalhost) {
             throw $e;
         }
-        // Database does not exist yet: create it, then connect to it
+        // Database does not exist yet (local XAMPP only): create it, then connect to it
         $server = new PDO("mysql:host=$dbHost;port=$dbPort;charset=utf8mb4", $dbUser, $dbPass, $dbOptions);
         $server->exec("CREATE DATABASE IF NOT EXISTS `$dbName` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
         $pdo = new PDO($dsn, $dbUser, $dbPass, $dbOptions);
@@ -50,7 +67,7 @@ try {
     if (AUTO_INSTALL) {
         if ($pdo->query("SHOW TABLES LIKE 'users'")->fetchColumn() === false) {
             run_schema($pdo);
-        } elseif (empty($_SESSION['schema_v9_synced'])) {
+        } elseif (empty($_SESSION['schema_v11_synced'])) {
             // 1. Rename users.email -> users.username if upgrading from an earlier schema
             if ($pdo->query("SHOW COLUMNS FROM users LIKE 'username'")->fetchColumn() === false
                 && $pdo->query("SHOW COLUMNS FROM users LIKE 'email'")->fetchColumn() !== false) {
@@ -166,8 +183,35 @@ try {
                  ) ENGINE=InnoDB"
             );
 
+            // 9. Add self-service password recovery columns to users if upgrading from an earlier schema
+            if ($pdo->query("SHOW COLUMNS FROM users LIKE 'security_question'")->fetchColumn() === false) {
+                $pdo->exec("ALTER TABLE users ADD COLUMN security_question VARCHAR(160) NULL DEFAULT NULL AFTER password_hash");
+            }
+            if ($pdo->query("SHOW COLUMNS FROM users LIKE 'security_answer_hash'")->fetchColumn() === false) {
+                $pdo->exec("ALTER TABLE users ADD COLUMN security_answer_hash VARCHAR(255) NULL DEFAULT NULL AFTER security_question");
+            }
+
+            // 10. Create the class_materials table if upgrading from an earlier schema
+            $pdo->exec(
+                "CREATE TABLE IF NOT EXISTS class_materials (
+                   id            INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                   class_id      INT UNSIGNED NOT NULL,
+                   instructor_id INT UNSIGNED NOT NULL,
+                   title         VARCHAR(150) NOT NULL,
+                   description   VARCHAR(500) NULL DEFAULT NULL,
+                   original_name VARCHAR(255) NOT NULL,
+                   stored_name   VARCHAR(100) NOT NULL,
+                   mime_type     VARCHAR(120) NOT NULL,
+                   file_size     INT UNSIGNED NOT NULL,
+                   created_at    TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                   KEY idx_mat_class (class_id, created_at),
+                   FOREIGN KEY (class_id)      REFERENCES classes(id) ON DELETE CASCADE,
+                   FOREIGN KEY (instructor_id) REFERENCES users(id)   ON DELETE RESTRICT
+                 ) ENGINE=InnoDB"
+            );
+
             if (session_status() === PHP_SESSION_ACTIVE) {
-                $_SESSION['schema_v9_synced'] = true;
+                $_SESSION['schema_v11_synced'] = true;
             }
         }
     }

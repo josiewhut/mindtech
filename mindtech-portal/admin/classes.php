@@ -60,6 +60,25 @@ require __DIR__ . '/../includes/header.php';
     <?php if (empty($rosterStudents)): ?>
       <div class="p-4 text-secondary small">No students are enrolled in this class yet.</div>
     <?php else: ?>
+      <div class="table-search-toolbar d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <div class="d-flex flex-wrap align-items-center gap-2">
+          <div class="input-group input-group-sm" style="max-width: 260px;">
+            <span class="input-group-text bg-white text-secondary border-end-0"><i class="bi bi-search"></i></span>
+            <input type="search" class="form-control border-start-0 ps-0 table-search-input" placeholder="Search student name or username..." aria-label="Search students">
+          </div>
+          <div class="d-flex align-items-center gap-1">
+            <label for="sortAdminRoster" class="small text-secondary mb-0 text-nowrap"><i class="bi bi-sort-down me-1" aria-hidden="true"></i>Sort:</label>
+            <select id="sortAdminRoster" class="form-select form-select-sm table-sort-select" style="width: auto;">
+              <option value="name-asc">Name (A–Z)</option>
+              <option value="name-desc">Name (Z–A)</option>
+              <option value="date-desc">Joined (Newest first)</option>
+              <option value="date-asc">Joined (Oldest first)</option>
+            </select>
+          </div>
+        </div>
+        <span class="small text-secondary table-search-count" data-label="students">Showing <?= count($rosterStudents) ?> students</span>
+      </div>
+
       <div class="table-responsive">
         <table class="table table-hover align-middle mb-0">
           <thead class="table-light">
@@ -71,7 +90,8 @@ require __DIR__ . '/../includes/header.php';
           </thead>
           <tbody>
             <?php foreach ($rosterStudents as $s): ?>
-              <tr>
+              <tr data-name="<?= e(trim($s['first_name'] . ' ' . $s['last_name'])) ?>"
+                  data-date="<?= strtotime($s['joined_at']) ?>">
                 <td class="ps-3 fw-semibold"><?= e(trim($s['first_name'] . ' ' . $s['last_name'])) ?></td>
                 <td class="text-secondary small"><?= e($s['username']) ?></td>
                 <td class="pe-3 text-end text-secondary small"><?= e(date('M j, Y', strtotime($s['joined_at']))) ?></td>

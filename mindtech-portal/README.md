@@ -104,26 +104,153 @@ mindtech-portal/
 
 ## Online deployment (production checklist)
 
-The app is ready for online hosting (shared cPanel/Apache hosts, VPS, or cloud platforms like Render/Railway) while keeping XAMPP defaults for local development:
+The portal is designed for high-security, turnkey production deployment across Apache (shared cPanel/VPS, InfinityFree), Nginx + PHP-FPM, or cloud containers (Docker, Render, Railway, AWS, DigitalOcean) while remaining zero-configuration for local XAMPP development.
 
-1. **Environment variables (or `config/` settings)**:
-   - `APP_BASE_URL`: set to `""` (empty) when deployed at the root of a domain (e.g. `https://portal.example.com`), or `"/subpath"` if hosted in a subfolder. Defaults to `"/mindtech-portal"` locally.
-   - `APP_AUTO_INSTALL`: set to `"false"` (or `false` in `config/config.php`) after the database tables are created so production requests skip the table-existence check.
-   - `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASS`: set your production MySQL/MariaDB credentials via environment variables or directly in `config/database.php`.
-2. **Database initialization**:
-   - On managed MySQL hosts where the database user cannot run `CREATE DATABASE`, pre-create the database in your hosting panel, set `DB_NAME` to match, and either import `database/schema.sql` once or let the first page load with `APP_AUTO_INSTALL=true` create the tables automatically.
-3. **Remove sample accounts**:
-   - Before going live, delete the three sample rows from the `users` table:
+### Quick Guide: Deploying to InfinityFree (Free Hosting)
+
+1. **Create an Account & Free Domain**:
+   - In InfinityFree, create a new hosting account (e.g. `yourname.infinityfreeapp.com`).
+2. **Create the Database in vPanel**:
+   - Go to the **Control Panel (vPanel)** > **MySQL Databases**.
+   - Create a new database (e.g., `portal`). InfinityFree will prefix it, giving you something like `epiz_12345678_portal`.
+   - Take note of your **MySQL Details** from the sidebar or MySQL Databases page:
+     - **MySQL Hostname**: e.g., `sql123.epizy.com` (*never* `localhost` on InfinityFree)
+     - **Database Name**: e.g., `epiz_12345678_portal`
+     - **MySQL Username**: e.g., `epiz_12345678`
+     - **MySQL Password**: your vPanel account password
+3. **Upload Files**:
+   - Use the web File Manager (Monsta FTP) or FileZilla to upload all files and folders into your domain's `/htdocs/` directory.
+   - *Tip*: Upload all files directly inside `htdocs/` so the portal opens at `https://yourname.infinityfreeapp.com/`. The portal auto-detects `APP_BASE_URL=""` automatically.
+4. **Configure Database Credentials (`.env`)**:
+   - Inside `/htdocs/`, create a `.env` file (or rename [.env.example](file:///c:/xampp/htdocs/mindtech-portal/.env.example) to `.env`):
+     ```env
+     APP_ENV=production
+     APP_DEBUG=false
+     APP_AUTO_INSTALL=true
+     DB_HOST=sql123.epizy.com
+     DB_PORT=3306
+     DB_NAME=epiz_12345678_portal
+     DB_USER=epiz_12345678
+     DB_PASS=your_vpanel_password
+     ```
+   - *Note*: If `.env` is hidden by your FTP client or file manager, you can also set these directly in [config/database.php](file:///c:/xampp/htdocs/mindtech-portal/config/database.php).
+5. **Initialize Database**:
+   - Because `APP_AUTO_INSTALL=true` is set, simply opening your website in a browser will automatically create all tables and sample accounts!
+   - Alternatively, open **phpMyAdmin** from vPanel, select `epiz_12345678_portal`, and import [database/schema.sql](file:///c:/xampp/htdocs/mindtech-portal/database/schema.sql).
+   - Once initialized, set `APP_AUTO_INSTALL=false` in `.env`.
+6. **Enable Free SSL (Mandatory for QR Camera Time-in)**:
+   - Modern mobile browsers require **HTTPS** for camera access (`HTML5_QRCODE_JS`).
+   - In your InfinityFree Client Area, click **Free SSL Certificates**, choose your domain, select **ZeroSSL** or **Let's Encrypt**, add the automatic CNAME record, and click **Install SSL Certificate**.
+   - Always access your portal over `https://`.
+7. **Purge Test Accounts**:
+   - In phpMyAdmin, run:
      ```sql
      DELETE FROM users WHERE username IN ('admin', 'instructor', 'student');
      ```
-4. **HTTPS & web server protection**:
-   - Serve the site over HTTPS; `includes/auth.php` automatically sets the `Secure` cookie flag on direct HTTPS and behind reverse proxies/CDNs (`HTTP_X_FORWARDED_PROTO = https`).
-   - On Apache, the included `.htaccess` files block direct web access to `config/`, `database/`, and `includes/`. On Nginx, add `location ~ ^/(config|database|includes)/ { deny all; }`.
+   - Register your real admin or student accounts.
+
+---
+
+### 1. Environment Configuration (`.env` or Server Environment Variables)
+Copy [.env.example](file:///c:/xampp/htdocs/mindtech-portal/.env.example) to `.env` in the project root (or set corresponding environment variables in your server/hosting panel):
+```bash
+cp .env.example .env
+```
+Key configuration parameters:
+- `APP_ENV`: Set to `production` (disables raw error display, enables hardened error logging). Set to `development` locally.
+- `APP_DEBUG`: Set to `false` in production. When `true`, database error traces are shown for troubleshooting.
+- `APP_BASE_URL`: Set to `""` (empty) when the portal is hosted at a domain root (e.g. `https://portal.school.edu`), or `"/subpath"` if hosted in a subfolder (e.g. `https://example.com/portal`). Defaults to `"/mindtech-portal"` locally.
+- `APP_TIMEZONE`: Timezone for attendance, scores, and timestamps (defaults to `Asia/Manila`).
+- `APP_AUTO_INSTALL`: Set to `true` on the very first run to automatically build the database schema and sample accounts. Once created, set to `false` for optimal production response times (bypassing repetitive table checks).
+- `APP_TRUST_PROXY`: Set to `true` when deployed behind a reverse proxy, load balancer, or CDN (Cloudflare, AWS ALB, Nginx reverse proxy). Enables trusted header parsing for client IPs (`CF-Connecting-IP`, `X-Forwarded-For`) so audit logs and brute-force throttling accurately identify remote clients instead of the proxy IP.
+- `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASS`: Production MySQL/MariaDB credentials.
+
+### 2. Database Initialization & Sample Account Cleanup
+1. On managed MySQL hosts (e.g., cPanel or cloud DBs) where your database user lacks `CREATE DATABASE` privileges, create the database in your control panel and provide the credentials in `.env`.
+2. Either run the site once with `APP_AUTO_INSTALL=true` or import [database/schema.sql](file:///c:/xampp/htdocs/mindtech-portal/database/schema.sql) directly via phpMyAdmin or the MySQL CLI:
+   ```bash
+   mysql -u db_user -p mindtech_portal < database/schema.sql
+   ```
+3. **CRITICAL**: Before opening the portal to faculty and students, delete the default testing accounts:
+   ```sql
+   DELETE FROM users WHERE username IN ('admin', 'instructor', 'student');
+   ```
+   Create your initial production Administrator account either through `admin/users.php` or by inserting an admin record with a custom bcrypt password hash.
+
+### 3. Web Server Hardening
+
+#### Apache / cPanel
+The root [.htaccess](file:///c:/xampp/htdocs/mindtech-portal/.htaccess) and internal directory [.htaccess](file:///c:/xampp/htdocs/mindtech-portal/config/.htaccess) files are configured with:
+- `Options -Indexes -MultiViews`: Disables directory browsing and file negotiation.
+- Dual Apache 2.2 and Apache 2.4 access controls (`Require all denied` / `Deny from all`).
+- Defense-in-depth rewrites blocking direct HTTP access to `config/`, `database/`, and `includes/`.
+- Protection against direct access to `.env`, `.git`, `.sql`, `.log`, `.md`, and `.bak` files.
+- Automated Gzip compression (`mod_deflate`) and 30-day browser caching headers (`mod_expires`).
+
+#### Nginx + PHP-FPM
+A production-ready server block is provided in [nginx.conf.example](file:///c:/xampp/htdocs/mindtech-portal/nginx.conf.example). It enforces:
+- HTTP to HTTPS redirection.
+- FastCGI execution for `.php` files passing `APP_ENV`, `APP_BASE_URL`, and `APP_TRUST_PROXY`.
+- Strict blocking (`404 Not Found`) of internal folders (`config`, `database`, `includes`), dotfiles, and sensitive extensions (`.sql`, `.env`, `.md`, `.log`).
+- High-performance static asset caching for CSS, JS, fonts, and images.
+
+### 4. SSL / HTTPS & Security Headers
+All portal pages automatically emit comprehensive security headers via [includes/auth.php](file:///c:/xampp/htdocs/mindtech-portal/includes/auth.php):
+- `X-Frame-Options: SAMEORIGIN` (Clickjacking defense)
+- `X-Content-Type-Options: nosniff` (MIME sniffing prevention)
+- `Referrer-Policy: strict-origin-when-cross-origin`
+- `Permissions-Policy: camera=(self), microphone=(), geolocation=()` (Restricts hardware access to camera for QR code attendance scanning)
+- `Content-Security-Policy`: Pinned to self, Google Fonts, and jsDelivr CDN assets
+- `Strict-Transport-Security`: HSTS header (`max-age=31536000; includeSubDomains`) automatically sent over HTTPS connections
+- Cookie Hardening: `HttpOnly`, `SameSite=Lax`, and `Secure` flags automatically applied to session cookies.
+
+### 5. Academic Data Backups & Maintenance
+- Administrators can generate instant single-file SQL dumps via **Admin > Backup** (`admin/backup.php`) or restore records with automatic foreign key dependency ordering and table allowlisting.
+- All administrative and security actions are continuously logged to the `audit_logs` table.
 
 ## Changelog
 
 Newest first. Updated with every change.
+
+### 2026-11-30
+- **Instructor & Admin Dashboard Analytics and Graphs** ([instructor/dashboard.php](file:///c:/xampp/htdocs/mindtech-portal/instructor/dashboard.php), [admin/dashboard.php](file:///c:/xampp/htdocs/mindtech-portal/admin/dashboard.php), [config/config.php](file:///c:/xampp/htdocs/mindtech-portal/config/config.php), [assets/css/style.css](file:///c:/xampp/htdocs/mindtech-portal/assets/css/style.css)):
+  - Added `CHART_JS` (Chart.js 4.4.7 via jsDelivr CDN) to [config/config.php](file:///c:/xampp/htdocs/mindtech-portal/config/config.php).
+  - **Instructor Dashboard**: Added a 2-column chart row (**Class standing vs. attendance %** grouped bar chart and **Student standing distribution** doughnut chart), plus new **Attendance trend** (stacked session chart) and **Attention needed** (priority-sorted at-risk students `< 75%` + complete pending assessment grading queue, each with **Show all / Show less** toggles) tabs.
+  - **Admin Dashboard**: Added a 2-column chart row (**7-day sign-ins vs. security alerts** trend line chart and **Portal attendance health** doughnut chart), plus **Class performance** (comparison bar chart + metrics table) and **System & storage checks** (uploaded file storage, password recovery readiness, and incomplete class setup indicators) tabs.
+- **Class Materials Upload, In-Browser Viewing & Download** ([instructor/materials.php](file:///c:/xampp/htdocs/mindtech-portal/instructor/materials.php), [student/materials.php](file:///c:/xampp/htdocs/mindtech-portal/student/materials.php), [file.php](file:///c:/xampp/htdocs/mindtech-portal/file.php), [includes/materials.php](file:///c:/xampp/htdocs/mindtech-portal/includes/materials.php), [config/database.php](file:///c:/xampp/htdocs/mindtech-portal/config/database.php), [database/schema.sql](file:///c:/xampp/htdocs/mindtech-portal/database/schema.sql), [admin/backup.php](file:///c:/xampp/htdocs/mindtech-portal/admin/backup.php)):
+  - Added the `class_materials` table (auto-migrated via `schema_v11_synced`) and included it in `admin/backup.php`.
+  - Instructors can upload files up to 8 MB (compatible with InfinityFree's 10 MB cap) per class, automatically notifying enrolled students and logging uploads/deletes in `audit_logs`.
+  - Validates extensions and actual file MIME bytes via `fileinfo` (allowing PDF, Word, PowerPoint, Excel, TXT, CSV, JPG, PNG, GIF, WEBP, ZIP) and stores files with randomized names inside `uploads/materials/` blocked from direct HTTP execution via [.htaccess](file:///c:/xampp/htdocs/mindtech-portal/.htaccess) and [uploads/.htaccess](file:///c:/xampp/htdocs/mindtech-portal/uploads/.htaccess).
+  - Students and instructors can search/sort files, download any uploaded file, and preview PDFs, images, and TXT/CSV files directly inline inside a modal or new tab via [file.php](file:///c:/xampp/htdocs/mindtech-portal/file.php) (native browser streaming, 100% compatible with InfinityFree).
+- **Self-Service "Forgot Password?" for All Roles** ([login.php](file:///c:/xampp/htdocs/mindtech-portal/login.php), [profile.php](file:///c:/xampp/htdocs/mindtech-portal/profile.php), [includes/auth.php](file:///c:/xampp/htdocs/mindtech-portal/includes/auth.php), [config/database.php](file:///c:/xampp/htdocs/mindtech-portal/config/database.php), [database/schema.sql](file:///c:/xampp/htdocs/mindtech-portal/database/schema.sql)):
+  - Added `security_question` and hashed `security_answer_hash` columns to `users` (auto-migrated via `schema_v10_synced` in `config/database.php`).
+  - Every role (**Admin**, **Instructor**, and **Student**) can configure or update their password recovery question under **Profile > Security & password** (`profile.php?tab=security`), and new students set one during registration (`login.php?mode=register`).
+  - On `login.php?mode=forgot`, any account can reset its own password in two steps: enter username → answer the security question and set a new password (protected by CSRF, bcrypt-hashed answers, 10-minute session expiry, and IP brute-force throttling).
+  - Resets are logged to `audit_logs` (`auth.password_reset` / `auth.reset_failed`) and trigger an in-portal security notification for the account owner.
+- **Public Landing Page** ([index.php](file:///c:/xampp/htdocs/mindtech-portal/index.php), [login.php](file:///c:/xampp/htdocs/mindtech-portal/login.php)):
+  - Replaced the bare guest redirect in [index.php](file:///c:/xampp/htdocs/mindtech-portal/index.php) with a responsive public landing page styled to match the MindTech Synergy Navy & Gold theme (`Playfair Display` + `Nunito`).
+  - Added sticky navigation, hero section with a live **Academic Overview** card pulling real aggregate counts, computed class standings, attendance rates, and today's session schedule directly from the database (without exposing individual student PII), plus a 4-card core features grid, role-based workspace overview (`Students`, `Instructors`, `Administrators`), 3-step onboarding strip, CTA banner, and footer.
+  - Logged-in users visiting `/` continue to be redirected automatically to their role dashboard.
+  - Linked the brand header on [login.php](file:///c:/xampp/htdocs/mindtech-portal/login.php) back to the landing page.
+
+### 2026-11-23
+- **Instant Student Search & Multi-Column Sorting Toolbar Across Academic Modules** ([instructor/scores.php](file:///c:/xampp/htdocs/mindtech-portal/instructor/scores.php), [instructor/attendance.php](file:///c:/xampp/htdocs/mindtech-portal/instructor/attendance.php), [instructor/standing.php](file:///c:/xampp/htdocs/mindtech-portal/instructor/standing.php), [instructor/classes.php](file:///c:/xampp/htdocs/mindtech-portal/instructor/classes.php), [admin/users.php](file:///c:/xampp/htdocs/mindtech-portal/admin/users.php), [admin/classes.php](file:///c:/xampp/htdocs/mindtech-portal/admin/classes.php), [admin/records.php](file:///c:/xampp/htdocs/mindtech-portal/admin/records.php), [includes/footer.php](file:///c:/xampp/htdocs/mindtech-portal/includes/footer.php), [assets/css/style.css](file:///c:/xampp/htdocs/mindtech-portal/assets/css/style.css)):
+  - Added live, instant search inputs above all student and account tables allowing instructors and administrators to search students by first name, last name, or username with zero latency or page reloads.
+  - Implemented dynamic inline **"Sort by"** controls enabling instant sorting across multiple criteria: Name (A–Z / Z–A), Scores (High to Low / Low to High), Computed Grades, Attendance Rates, Attendance Status (Present/Absent first), Time-in (Latest/Earliest), and Joined Dates.
+  - Synchronized live user inputs with sorting: re-ordering rows in score encoding and attendance sheets dynamically syncs current unsubmitted input values without reloading or losing state.
+  - Implemented dynamic result counters (`Showing X of Y students` / `No matching students`) and empty-state messaging when no records match a query.
+  - Hardened form submissions in score encoding and attendance recording so hidden rows retain their input state and submit cleanly without data loss.
+  - Updated "Mark all Present" in [instructor/attendance.php](file:///c:/xampp/htdocs/mindtech-portal/instructor/attendance.php) to selectively target visible filtered rows when an active search query is applied.
+
+### 2026-11-21
+- **Production Deployment Readiness & Web Server Hardening** ([config/config.php](file:///c:/xampp/htdocs/mindtech-portal/config/config.php), [config/database.php](file:///c:/xampp/htdocs/mindtech-portal/config/database.php), [includes/auth.php](file:///c:/xampp/htdocs/mindtech-portal/includes/auth.php), [.htaccess](file:///c:/xampp/htdocs/mindtech-portal/.htaccess), [.env.example](file:///c:/xampp/htdocs/mindtech-portal/.env.example), [nginx.conf.example](file:///c:/xampp/htdocs/mindtech-portal/nginx.conf.example)):
+  - Added lightweight native `.env` file loader in [config/config.php](file:///c:/xampp/htdocs/mindtech-portal/config/config.php) so administrators can configure environments without modifying codebase files.
+  - Implemented environment-aware error handling (`APP_ENV=production` vs `development`, `APP_DEBUG=false`): suppresses on-screen stack traces and SQL details in production while recording full context to PHP error logs.
+  - Hardened session security defaults (`session.use_strict_mode=1`, `session.use_only_cookies=1`, `session.cookie_httponly=1`, `session.gc_maxlifetime=1800`).
+  - Added modern HTTP security headers: `Content-Security-Policy` (scoped to self, Google Fonts, and jsDelivr CDN), `Permissions-Policy` (allowing camera on self for QR attendance; disallowing microphone and geolocation), and conditional HSTS (`Strict-Transport-Security`) over HTTPS.
+  - Updated client IP resolution across audit logging and brute-force throttling (`client_network_ip()`) to support reverse proxies (`APP_TRUST_PROXY=true`) without exposing the portal to IP spoofing.
+  - Hardened root and directory [.htaccess](file:///c:/xampp/htdocs/mindtech-portal/.htaccess) rules with dual Apache 2.2/2.4 syntax, defense-in-depth routing blocks for internal directories (`config/`, `database/`, `includes/`), hidden dotfile blocking, sensitive extension blocks (`.sql`, `.log`, `.env`, `.md`), `mod_deflate` Gzip compression, and browser asset caching.
+  - Provided production template artifacts [.env.example](file:///c:/xampp/htdocs/mindtech-portal/.env.example) and [nginx.conf.example](file:///c:/xampp/htdocs/mindtech-portal/nginx.conf.example).
 
 ### 2026-11-17
 - Progressive-disclosure tabbed & modal UI (`instructor/attendance.php`, `instructor/scores.php`, `instructor/standing.php`, `profile.php`, `admin/audit.php`, `student/dashboard.php`, `instructor/dashboard.php`): refactored multi-section pages so only one primary workspace is visible on load. Moved creation/configuration forms into header-triggered modals (`#uploadSessionModal`, `#qrModal`, `#newAssessmentModal`, `#weightsModal`, `#createUserModal`), replaced stacked panels with Bootstrap tabs (`Attendance sheet` / `Sessions history`, `Account details` / `Security & password`, and dashboard activity tabs), and tucked secondary audit filters inside a collapsible `#auditFiltersCollapse` drawer.

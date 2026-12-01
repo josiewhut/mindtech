@@ -437,7 +437,7 @@ require __DIR__ . '/../includes/header.php';
               <input type="hidden" name="class_id" value="<?= $classId ?>">
               <input type="hidden" name="session_date" value="<?= e($selDate) ?>">
 
-              <div class="px-3 py-2 border-bottom bg-light d-flex flex-wrap justify-content-between align-items-center gap-2">
+              <div class="px-3 py-2 border-bottom bg-light">
                 <span class="small text-secondary">
                   <?php if ($isFuture): ?>
                     Scheduled for <?= e(date('M j, Y', strtotime($selDate))) ?> — students can scan the QR code on that date.
@@ -445,11 +445,34 @@ require __DIR__ . '/../includes/header.php';
                     Recording a student's status here saves a timestamp automatically so they no longer need to scan the QR code.
                   <?php endif; ?>
                 </span>
-                <?php if (!$isFuture): ?>
-                  <button type="button" class="btn btn-outline-secondary btn-sm" id="markAllPresent">
-                    Mark all Present
-                  </button>
-                <?php endif; ?>
+              </div>
+
+              <div class="table-search-toolbar d-flex flex-wrap justify-content-between align-items-center gap-2">
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                  <div class="input-group input-group-sm" style="max-width: 250px;">
+                    <span class="input-group-text bg-white text-secondary border-end-0"><i class="bi bi-search"></i></span>
+                    <input type="search" class="form-control border-start-0 ps-0 table-search-input" placeholder="Search student name or username..." aria-label="Search students">
+                  </div>
+                  <div class="d-flex align-items-center gap-1">
+                    <label for="sortAtt" class="small text-secondary mb-0 text-nowrap"><i class="bi bi-sort-down me-1" aria-hidden="true"></i>Sort:</label>
+                    <select id="sortAtt" class="form-select form-select-sm table-sort-select" style="width: auto;">
+                      <option value="name-asc">Name (A–Z)</option>
+                      <option value="name-desc">Name (Z–A)</option>
+                      <option value="status-asc">Status (Present first)</option>
+                      <option value="status-desc">Status (Absent first)</option>
+                      <option value="time-desc">Time-in (Latest first)</option>
+                      <option value="time-asc">Time-in (Earliest first)</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="d-flex align-items-center gap-2">
+                  <span class="small text-secondary table-search-count" data-label="students">Showing <?= count($students) ?> students</span>
+                  <?php if (!$isFuture): ?>
+                    <button type="button" class="btn btn-outline-secondary btn-sm" id="markAllPresent">
+                      Mark all Present
+                    </button>
+                  <?php endif; ?>
+                </div>
               </div>
 
               <div class="table-responsive">
@@ -467,7 +490,9 @@ require __DIR__ . '/../includes/header.php';
                       $sid = (int) $st['student_id'];
                       $current = $_POST['status'][$sid] ?? ($st['status'] ?? 'unmarked');
                     ?>
-                      <tr>
+                      <tr data-name="<?= e(trim($st['first_name'] . ' ' . $st['last_name'])) ?>"
+                          data-status="<?= e($current) ?>"
+                          data-time="<?= !empty($st['time_in']) ? strtotime('1970-01-01 ' . $st['time_in']) : 0 ?>">
                         <td class="ps-3 fw-semibold"><?= e(trim($st['first_name'] . ' ' . $st['last_name'])) ?></td>
                         <td class="text-secondary small"><?= e($st['username']) ?></td>
                         <td class="text-secondary small"><?= e(fmt_time($st['time_in'] ?? null)) ?></td>
@@ -672,7 +697,12 @@ require __DIR__ . '/../includes/header.php';
     const markAllBtn = document.getElementById('markAllPresent');
     if (markAllBtn) {
       markAllBtn.addEventListener('click', () => {
-        document.querySelectorAll('.att-radio[value="present"]').forEach(r => { r.checked = true; });
+        document.querySelectorAll('.att-radio[value="present"]').forEach(r => {
+          const tr = r.closest('tr');
+          if (!tr || tr.style.display !== 'none') {
+            r.checked = true;
+          }
+        });
       });
     }
 

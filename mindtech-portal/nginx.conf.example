@@ -1,0 +1,69 @@
+# MindTech Student Portal - Nginx Production Server Block Example
+# Place inside /etc/nginx/sites-available/ and symlink to /etc/nginx/sites-enabled/
+
+server {
+    listen 80;
+    server_name portal.example.com;
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl http2;
+    server_name portal.example.com;
+
+    root /var/www/mindtech-portal;
+    index index.php index.html;
+
+    # SSL Certificate Paths (adjust to your certificates)
+    # ssl_certificate /etc/letsencrypt/live/portal.example.com/fullchain.pem;
+    # ssl_certificate_key /etc/letsencrypt/live/portal.example.com/privkey.pem;
+
+    # Security Headers
+    add_header X-Frame-Options "SAMEORIGIN" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+    add_header Permissions-Policy "camera=(self), microphone=(), geolocation=()" always;
+    add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+
+    # Disable access to hidden dotfiles (.git, .env, etc.)
+    location ~ /\. {
+        deny all;
+        access_log off;
+        log_not_found off;
+    }
+
+    # Block access to internal core & upload directories
+    location ~ ^/(config|database|includes|uploads)/ {
+        deny all;
+        return 404;
+    }
+
+    # Block access to sensitive file extensions
+    location ~* \.(sql|log|ini|env|sh|bak|md)$ {
+        deny all;
+        return 404;
+    }
+
+    # Static asset caching
+    location ~* \.(css|js|jpg|jpeg|png|gif|ico|svg|woff|woff2)$ {
+        expires 30d;
+        add_header Cache-Control "public, no-transform";
+    }
+
+    # Handle PHP script execution
+    location ~ \.php$ {
+        include fastcgi_params;
+        fastcgi_pass unix:/run/php/php8.2-fpm.sock; # Adjust PHP-FPM socket version as needed
+        fastcgi_index index.php;
+        fastcgi_param SCRIPT_FILENAME $realpath_root$fastcgi_script_name;
+        fastcgi_param DOCUMENT_ROOT $realpath_root;
+        fastcgi_param APP_ENV "production";
+        fastcgi_param APP_BASE_URL "";
+        fastcgi_param APP_TRUST_PROXY "true";
+    }
+
+    # Fallback to index.php
+    location / {
+        try_files $uri $uri/ /index.php?$args;
+    }
+}

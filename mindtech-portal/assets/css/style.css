@@ -337,3 +337,16 @@ body.has-sidebar{background-image:none;background:#f3f6fb}
   .notif-dropdown{position:static}
   .notif-menu{left:.75rem!important;right:.75rem!important;width:auto!important;max-width:none;transform:none!important;top:100%!important;margin-top:.25rem}
 }
+
+/* ---------- Table Search & Sort Toolbar ---------- */
+.table-search-toolbar{background:#f8fafc;padding:.65rem 1rem;border-bottom:1px solid #e2e8f0}
+.table-search-input{background:#fff}
+.table-search-input:focus{box-shadow:none;border-color:#94a3b8}
+.table-sort-select{font-size:.82rem;padding-top:.25rem;padding-bottom:.25rem;background-color:#fff;border-color:#cbd5e1}
+.table-sort-select:focus{box-shadow:none;border-color:#94a3b8}
+.no-search-results td{background:#fafafa}
+
+/* ---------- Dashboard Analytics Charts ---------- */
+.chart-wrap{position:relative;height:245px;width:100%}
+.chart-wrap-sm{position:relative;height:220px;width:100%}
+

@@ -28,6 +28,7 @@ $roleNavs = [
     'instructor' => [
         ['dashboard.php',     'bi-grid',              'Dashboard',      BASE_URL . '/instructor/dashboard.php'],
         ['classes.php',       'bi-journal-bookmark',  'My classes',     BASE_URL . '/instructor/classes.php'],
+        ['materials.php',     'bi-folder2-open',      'Materials',      BASE_URL . '/instructor/materials.php'],
         ['scores.php',        'bi-pencil-square',     'Scores',         BASE_URL . '/instructor/scores.php'],
         ['attendance.php',    'bi-calendar-check',    'Attendance',     BASE_URL . '/instructor/attendance.php'],
         ['standing.php',      'bi-graph-up',          'Class standing', BASE_URL . '/instructor/standing.php'],
@@ -37,6 +38,7 @@ $roleNavs = [
     'student' => [
         ['dashboard.php',     'bi-grid',               'Dashboard',     BASE_URL . '/student/dashboard.php'],
         ['classes.php',       'bi-box-arrow-in-right', 'My classes',    BASE_URL . '/student/classes.php'],
+        ['materials.php',     'bi-folder2-open',       'Materials',     BASE_URL . '/student/materials.php'],
         ['scores.php',        'bi-card-checklist',     'My scores',     BASE_URL . '/student/scores.php'],
         ['attendance.php',    'bi-calendar-check',     'My attendance', BASE_URL . '/student/attendance.php'],
         ['standing.php',      'bi-award',              'My standing',   BASE_URL . '/student/standing.php'],

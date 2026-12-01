@@ -14,6 +14,7 @@ $portalTables = [
     'scores',
     'attendance_sessions',
     'attendance',
+    'class_materials',
 ];
 
 /**

@@ -340,6 +340,27 @@ require __DIR__ . '/../includes/header.php';
           <input type="hidden" name="class_id" value="<?= $classId ?>">
           <input type="hidden" name="assessment_id" value="<?= (int) $selectedAssessment['id'] ?>">
 
+          <div class="table-search-toolbar d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <div class="d-flex flex-wrap align-items-center gap-2">
+              <div class="input-group input-group-sm" style="max-width: 260px;">
+                <span class="input-group-text bg-white text-secondary border-end-0"><i class="bi bi-search"></i></span>
+                <input type="search" class="form-control border-start-0 ps-0 table-search-input" placeholder="Search student name or username..." aria-label="Search students">
+              </div>
+              <div class="d-flex align-items-center gap-1">
+                <label for="sortScores" class="small text-secondary mb-0 text-nowrap"><i class="bi bi-sort-down me-1" aria-hidden="true"></i>Sort:</label>
+                <select id="sortScores" class="form-select form-select-sm table-sort-select" style="width: auto;">
+                  <option value="name-asc">Name (A–Z)</option>
+                  <option value="name-desc">Name (Z–A)</option>
+                  <option value="score-desc">Score (High to Low)</option>
+                  <option value="score-asc">Score (Low to High)</option>
+                  <option value="status-desc">Graded first</option>
+                  <option value="status-asc">Ungraded first</option>
+                </select>
+              </div>
+            </div>
+            <span class="small text-secondary table-search-count" data-label="students">Showing <?= count($students) ?> students</span>
+          </div>
+
           <div class="table-responsive">
             <table class="table table-hover align-middle mb-0">
               <thead class="table-light">
@@ -354,8 +375,11 @@ require __DIR__ . '/../includes/header.php';
                 <?php foreach ($students as $st):
                   $sid = (int) $st['student_id'];
                   $currentVal = $_POST['scores'][$sid] ?? ($st['score'] !== null ? fmt_num($st['score']) : '');
+                  $hasScore = ($st['score'] !== null || $currentVal !== '');
                 ?>
-                  <tr>
+                  <tr data-name="<?= e(trim($st['first_name'] . ' ' . $st['last_name'])) ?>"
+                      data-score="<?= $currentVal !== '' ? (float) $currentVal : ($st['score'] !== null ? (float) $st['score'] : -1) ?>"
+                      data-status="<?= $hasScore ? 1 : 0 ?>">
                     <td class="ps-3 fw-semibold">
                       <label for="score_<?= $sid ?>" class="mb-0">
                         <?= e(trim($st['first_name'] . ' ' . $st['last_name'])) ?>
